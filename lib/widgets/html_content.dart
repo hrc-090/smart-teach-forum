@@ -413,8 +413,8 @@ class _HtmlContentState extends State<HtmlContent> {
             // d/27 里就有 25 条，统一改成跟主题走的中性色。
             'hr': Style(
               margin: Margins(left: Margin(0), top: Margin(12), right: Margin(0), bottom: Margin(12)),
-              width: double.infinity,
-              height: 1,
+              width: Width(100, Unit.percent),
+              height: Height(1),
               backgroundColor: scheme.onSurface.withOpacity(0.14),
               display: Display.block,
             ),
@@ -428,7 +428,7 @@ class _HtmlContentState extends State<HtmlContent> {
             'h1': Style(fontSize: FontSize(22), fontWeight: FontWeight.bold),
             'h2': Style(fontSize: FontSize(20), fontWeight: FontWeight.bold),
             'h3': Style(fontSize: FontSize(18), fontWeight: FontWeight.bold),
-        }
+        };
 
     final env = _RenderCtx(
       scheme: scheme,
@@ -463,40 +463,16 @@ class _HtmlContentState extends State<HtmlContent> {
     // 分支整个删了），正文改成 Text.rich 渲染。要保住「长按拖选正文」，
     // 只能在外面套 SelectionArea —— 它把子树里的文字统一接管为可选中，
     // 且不会像 SelectableText.rich 那样抢掉行内 WidgetSpan 的点击。
+    //
+    // 选中文字后的「引用」入口：3.0 没有 selectionControls，改用
+    // SelectionArea.onSelectionChanged 记下当前选中的文字，
+    // 再在 contextMenuBuilder 里出一个「引用」按钮。
     if (!selectable) return parsed;
-    return SelectionArea(
-      // 选中文字后弹「引用」入口：3.0 没有 selectionControls 参数，
-      // 改由 contextMenuBuilder 自己出菜单。
-      contextMenuBuilder: widget.onQuoteText == null
-          ? null
-          : (ctx, state) {
-              final selected = state.selectedContent.plainText.trim();
-              final items = <ContextMenuButtonItem>[
-                if (selected.isNotEmpty)
-                  ContextMenuButtonItem(
-                    label: '引用',
-                    onPressed: () {
-                      ContextMenuController.removeAny();
-                      widget.onQuoteText!(selected);
-                    },
-                  ),
-                ContextMenuButtonItem(
-                  label: '复制',
-                  onPressed: () {
-                    ContextMenuController.removeAny();
-                    Clipboard.setData(ClipboardData(text: selected));
-                  },
-                ),
-              ];
-              return AdaptiveTextSelectionToolbar.buttonItems(
-                anchors: state.contextMenuAnchors,
-                buttonItems: items,
-              );
-            },
+    return _QuoteSelectionArea(
+      onQuote: widget.onQuoteText,
       child: parsed,
     );
   }
-
 
   /// 把当前节点的已渲染子内容取出来，给需要块级布局的标签（如 `<pre>`）用。
   ///
@@ -801,7 +777,7 @@ class _HtmlContentState extends State<HtmlContent> {
 
   Widget? _div(BuildContext buildCtx, _RenderCtx env, ExtensionContext context) {
 
-    final theme = _alertTheme(context.classes);
+    final theme = _alertTheme(context.classes.toList());
     if (theme == null) return _childOf(context);
     final text = (context.element?.text ?? '').trim();
     if (text.isEmpty) return _childOf(context);
@@ -889,6 +865,65 @@ class _HtmlContentState extends State<HtmlContent> {
   }
 }
 
+
+/// 正文的「可选中 + 选中后引用」外壳。
+///
+/// flutter_html 3.0 删掉了 2.x 的 `selectable` / `selectionControls`，
+/// 正文由 `Text.rich` 渲染，不再自带文本选择。这里用 [SelectionArea]
+/// 把子树统一接管为可选中，并借 `onSelectionChanged` 记住当前选中文字，
+/// 再在右键菜单里出一个「引用」入口——等价于旧版
+/// [QuoteSelectionControls] 的效果。
+class _QuoteSelectionArea extends StatefulWidget {
+  const _QuoteSelectionArea({required this.onQuote, required this.child});
+
+  final void Function(String selected)? onQuote;
+  final Widget child;
+
+  @override
+  State<_QuoteSelectionArea> createState() => _QuoteSelectionAreaState();
+}
+
+class _QuoteSelectionAreaState extends State<_QuoteSelectionArea> {
+  String _selected = '';
+
+  @override
+  Widget build(BuildContext context) {
+    return SelectionArea(
+      onSelectionChanged: (content) {
+        _selected = content.plainText.trim();
+      },
+      contextMenuBuilder: widget.onQuote == null
+          ? null
+          : (ctx, state) {
+              final items = <ContextMenuButtonItem>[
+                if (_selected.isNotEmpty)
+                  ContextMenuButtonItem(
+                    label: '引用',
+                    onPressed: () {
+                      ContextMenuController.removeAny();
+                      widget.onQuote!(_selected);
+                    },
+                  ),
+                ContextMenuButtonItem(
+                  label: '复制',
+                  onPressed: () {
+                    ContextMenuController.removeAny();
+                    if (_selected.isNotEmpty) {
+                      Clipboard.setData(ClipboardData(text: _selected));
+                    }
+                  },
+                ),
+              ];
+              return AdaptiveTextSelectionToolbar.buttonItems(
+                anchors: state.contextMenuAnchors,
+                buttonItems: items,
+              );
+            },
+      child: widget.child,
+    );
+  }
+}
+
 /// flutter_html 3.0 的自定义渲染入口。
 ///
 /// 2.x 的 `customRender` 能拿到「已解析子控件」再包一层，3.0 换成了扩展：
@@ -924,7 +959,7 @@ class _RichTagExtension extends HtmlExtension {
         return context.classes.contains('spoiler') ||
             context.classes.contains('st-tagxb');
       case 'div':
-        return _alertTheme(context.classes) != null;
+        return _alertTheme(context.classes.toList()) != null;
     }
     return false;
   }
@@ -1423,7 +1458,7 @@ class _AlertCard extends StatelessWidget {
           color: bg,
           borderRadius: BorderRadius.circular(8),
         ),
-        const EdgeInsets.fromLTRB(11, 9, 12, 10),
+        padding: const EdgeInsets.fromLTRB(11, 9, 12, 10),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1550,7 +1585,7 @@ class _CodeBlockState extends State<_CodeBlock> {
     // 于是整段正文横向溢出、右边被切掉。显式给一个宽度上限就守住了。
     return Container(
       width: widget.width,
-      const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(
         color: isDark
             ? const Color(0xFF1C1F1C)
@@ -1582,7 +1617,7 @@ class _CodeBlockState extends State<_CodeBlock> {
                   onPressed: _copy,
                   style: TextButton.styleFrom(
                     minimumSize: Size.zero,
-                    const EdgeInsets.symmetric(
+                    padding: const EdgeInsets.symmetric(
                       horizontal: 8,
                       vertical: 4,
                     ),
@@ -1606,7 +1641,7 @@ class _CodeBlockState extends State<_CodeBlock> {
           ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            const EdgeInsets.fromLTRB(12, 4, 12, 12),
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
             child: Text(
               widget.info.text,
               style: TextStyle(
@@ -2199,7 +2234,7 @@ class _InlineEmbedPlayerState extends State<_InlineEmbedPlayer> {
           children: [
             Container(
               height: 30,
-              const EdgeInsets.only(left: 10, right: 2),
+              padding: const EdgeInsets.only(left: 10, right: 2),
               color: _brand.withOpacity(0.10),
               child: Row(
                 children: [
@@ -2587,7 +2622,7 @@ class _AlertBox extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Container(
         width: width,
-        const EdgeInsets.fromLTRB(11, 9, 12, 9),
+        padding: const EdgeInsets.fromLTRB(11, 9, 12, 9),
         decoration: BoxDecoration(
           color: color.withOpacity(0.12),
           borderRadius: BorderRadius.circular(9),
@@ -2655,7 +2690,7 @@ class _GithubRepoCardState extends State<_GithubRepoCard> {
           ),
           child: Container(
             width: widget.width,
-            const EdgeInsets.fromLTRB(11, 10, 8, 10),
+            padding: const EdgeInsets.fromLTRB(11, 10, 8, 10),
             decoration: BoxDecoration(
               color: scheme.surfaceContainerHighest.withOpacity(0.55),
               borderRadius: BorderRadius.circular(11),
@@ -3191,7 +3226,7 @@ class _CloudCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Container(
         width: width,
-        const EdgeInsets.fromLTRB(12, 10, 10, 10),
+        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
         decoration: BoxDecoration(
           color: scheme.surfaceContainerHighest.withOpacity(0.55),
           borderRadius: BorderRadius.circular(11),
