@@ -890,7 +890,7 @@ class _QuoteSelectionAreaState extends State<_QuoteSelectionArea> {
   Widget build(BuildContext context) {
     return SelectionArea(
       onSelectionChanged: (content) {
-        _selected = content.plainText.trim();
+        _selected = content?.plainText.trim() ?? '';
       },
       contextMenuBuilder: widget.onQuote == null
           ? null
