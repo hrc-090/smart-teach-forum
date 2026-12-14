@@ -91,6 +91,10 @@ class _HtmlContentState extends State<HtmlContent> {
   String _renderKey = '';
   final Map<String, Widget> _htmlCache = {};
 
+  /// 主题签名 → 标签样式表。只保留最近几套配色（切主题、开动态取色
+  /// 时签名会变），旧的直接丢掉，避免长会话里越攒越多。
+  static final Map<String, Map<String, Style>> _styleCaches = {};
+
   void _prepare() {
     if (_preparedFor == widget.html) return;
     _preparedFor = widget.html;
@@ -323,7 +327,13 @@ class _HtmlContentState extends State<HtmlContent> {
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final styles = <String, Style>{
+    // 样式表只跟主题色和基础字号有关，但 _buildHtml 每渲染一段都会走一遍。
+    // 一页正文几十段，每段都重新构造这 100 多个 Style、连带几十次
+    // withOpacity，纯属白烧 CPU —— 滑动时这些开销全落在 UI 线程上。
+    // 按「主题签名 + 字号」缓存，命中就直接复用。
+    final stylesKey = '${_signature(context, 0)}/$baseFontSize';
+    if (_styleCaches.length > 4) _styleCaches.remove(_styleCaches.keys.first);
+    final styles = _styleCaches[stylesKey] ??= <String, Style>{
             'body': Style(
               margin: const Margins(),
               padding: const HtmlPaddings(),
