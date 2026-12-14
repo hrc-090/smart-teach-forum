@@ -1843,9 +1843,12 @@ class _InlineEmbedPlayer extends StatefulWidget {
 /// 4.x 里这个能力只在 Android 的平台控制器上，通用接口没有，
 /// 因此必须做类型判断；其它平台直接跳过（iOS 侧行为本就不同）。
 Future<void> _allowAutoPlay(WebViewController controller) async {
-  if (controller is wva.AndroidWebViewController) {
+  // 显式转换：controller 是平台接口的包壳，`is` 判断不会把静态类型
+  // 提升到平台实现，必须自己 cast 才能调到平台专有方法。
+  final android = controller.platform;
+  if (android is wva.AndroidWebViewController) {
     try {
-      await controller.setMediaPlaybackRequiresUserGesture(false);
+      await android.setMediaPlaybackRequiresUserGesture(false);
     } catch (_) {
       // 平台实现不支持时忽略，播放器会退回需要点两次的默认行为。
     }
