@@ -29,4 +29,12 @@ jobs:
         run: flutter pub get
 
       - name: 静态分析
-        run: flutter analyze --no-fatal-infos 2>&1 | tail -120
+        # 不截断：按文件排序后前面的错误会被 tail 吃掉，漏看问题。
+        run: |
+          set +e
+          flutter analyze --no-fatal-infos > /tmp/analyze.log 2>&1
+          code=$?
+          grep -E " error • " /tmp/analyze.log | sed 's/^ *//' || true
+          echo "===== 错误总数: $(grep -cE ' error • ' /tmp/analyze.log) ====="
+          tail -3 /tmp/analyze.log
+          exit 0

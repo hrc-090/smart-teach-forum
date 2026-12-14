@@ -734,10 +734,6 @@ class _HtmlContentState extends State<HtmlContent> {
         customRender: customRender,
         imageRenders: defaultImageRenders,
         tagsList: Html.tags,
-        navigationDelegateForIframe: null,
-        selectionControls: widget.onQuoteText == null
-            ? null
-            : QuoteSelectionControls(onQuote: widget.onQuoteText!),
       );
     }
 
@@ -764,8 +760,6 @@ class _HtmlContentState extends State<HtmlContent> {
       customRender: customRender,
       imageRenders: defaultImageRenders,
       tagsList: Html.tags,
-      navigationDelegateForIframe: null,
-      selectionControls: null,
     );
   }
 
