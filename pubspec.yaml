@@ -61,8 +61,10 @@ dependencies:
   url_launcher: ^6.3.0
   # 图片全屏预览
   photo_view: ^0.15.0
-  # 日期格式化
-  intl: ^0.19.0
+  # 日期格式化。
+  # 版本由 flutter_localizations 决定：Flutter 3.47 内置的那份要求
+  # intl ^0.20.3，写低了直接解析失败。
+  intl: ^0.20.3
   # 从相册选择图片（发帖/回帖上传）
   image_picker: ^1.1.2
   # 图片压缩（确保上传不超过论坛大小限制）
