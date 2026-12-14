@@ -616,7 +616,7 @@ class _UserPageState extends State<UserPage>
               onPressed: _followBusy ? null : _pickFollowLevel,
               style: ElevatedButton.styleFrom(
                 foregroundColor: scheme.primary,
-                onPrimary: scheme.onPrimary,
+                backgroundColor: scheme.primary,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,

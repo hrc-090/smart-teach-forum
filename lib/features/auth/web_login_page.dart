@@ -47,7 +47,10 @@ class _WebLoginPageState extends State<WebLoginPage> {
     final existing = _controller;
     if (existing != null) return existing;
 
-    final controller = WebViewController()
+    // 先声明再挂回调：回调里要引用 controller 自身，
+    // 用级联写法会在声明完成前引用它。
+    final controller = WebViewController();
+    controller
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(
         NavigationDelegate(

@@ -101,7 +101,7 @@ class _FlagDialogState extends State<FlagDialog> {
           // 一片。这里显式把前景绑到 onPrimary。
           style: ElevatedButton.styleFrom(
             foregroundColor: scheme.primary,
-            onPrimary: scheme.onPrimary,
+            backgroundColor: scheme.primary,
           ),
           child: const Text('提交举报'),
         ),
