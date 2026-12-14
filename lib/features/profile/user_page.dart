@@ -334,6 +334,11 @@ class _UserPageState extends State<UserPage>
                 bottom: TabBar(
                   controller: _tab,
                   isScrollable: true,
+                  // Flutter 3.13 起，isScrollable 的默认对齐从 start 改成了
+                  // startOffset，会在第一个标签左边再多插一段 52 逻辑像素的
+                  // 空白，整排标签跟着右移。原版（3.0.5）没有这段偏移，
+                  // 这里显式钉回 start，恢复原来的左右间隔。
+                  tabAlignment: TabAlignment.start,
                   // 展开和收起压的底色不一样，必须分开取色：
                   // - 展开：标签栏落在头图底部的留白区，那里是
                   //   `_buildHeaderBackground` 的 ColoredBox(surface)，
