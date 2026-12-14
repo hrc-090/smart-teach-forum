@@ -78,7 +78,7 @@ class SmartTeachApp extends StatelessWidget {
       colorScheme: scheme,
       scaffoldBackgroundColor: surface,
       pageTransitionsTheme: _transitions(settings.pageTransition),
-      tabBarTheme: TabBarTheme(
+      tabBarTheme: TabBarThemeData(
         // 选中标签与指示条都用主题色，换预设/取色时一起变。
         labelColor: scheme.primary,
         unselectedLabelColor: scheme.onSurfaceVariant,
@@ -113,7 +113,7 @@ class SmartTeachApp extends StatelessWidget {
                 systemNavigationBarIconBrightness: Brightness.dark,
               ),
       ),
-      cardTheme: CardTheme(
+      cardTheme: CardThemeData(
         color: cardColor,
         elevation: 0,
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),

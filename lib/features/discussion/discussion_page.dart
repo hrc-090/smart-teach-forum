@@ -1058,7 +1058,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: TextButton.styleFrom(
-              primary: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.error,
             ),
             child: const Text('删除'),
           ),

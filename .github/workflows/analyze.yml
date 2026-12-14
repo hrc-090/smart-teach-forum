@@ -1,0 +1,32 @@
+name: Analyze
+
+# 只跑静态分析，几十秒出结果，用来快速迭代编译错误，
+# 不必每次都等完整的 APK 构建。
+on:
+  workflow_dispatch:
+  push:
+    branches: ['upgrade/**']
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.9
+          channel: stable
+          cache: true
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: 拉取依赖
+        run: flutter pub get
+
+      - name: 静态分析
+        run: flutter analyze --no-fatal-infos 2>&1 | tail -120
