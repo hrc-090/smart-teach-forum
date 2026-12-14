@@ -173,19 +173,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('编辑资料')),
-      body: Theme(
-        data: Theme.of(context).copyWith(
-          // 与「我的」页保持一致：卡片左右留白交给列表本身，不再叠一层
-          // 全局 cardTheme 的 16 横向 margin（那样整页会比「我的」页窄
-          // 32px，两张页面的卡片边线对不上），同时去掉描边、圆角 12。
-          cardTheme: Theme.of(context).cardTheme.copyWith(
-                margin: const EdgeInsets.symmetric(vertical: 6),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-        ),
-        child: ListView(
+      // 卡片外观统一由全局 cardTheme 提供（圆角 12、无描边、纵向 6），
+      // 页面内不再各自 copyWith，避免三处写死同一套数值后走样。
+      body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
             _buildAvatarSection(),
@@ -195,7 +185,6 @@ class _EditProfilePageState extends State<EditProfilePage> {
             _buildStatusSection(),
           ],
         ),
-      ),
     );
   }
 

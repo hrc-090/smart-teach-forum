@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
-import 'core/design_tokens.dart';
 import 'core/services/app_state.dart';
 import 'core/theme_presets.dart';
 import 'features/shell/main_shell.dart';
@@ -62,11 +61,13 @@ class SmartTeachApp extends StatelessWidget {
       );
     }
 
-    // 深浅色明度分级：深色不再单纯反色，而是用背景 / 卡片 / 抬升三层明度。
-    final surface = isDark ? const Color(0xFF141614) : const Color(0xFFF6F8F6);
-    final cardColor = isDark ? const Color(0xFF1E211E) : Colors.white;
-    final elevated = isDark ? const Color(0xFF262A26) : Colors.white;
-    final borderColor = isDark ? Colors.white12 : const Color(0xFFE4EAE4);
+    // 明度分级沿用原版：中性灰背景 + 略亮的卡片 + 更亮一层。
+    // 之前改成带绿味的 #141614 / #F6F8F6，换主题时和主色不协调，
+    // 整屏偏绿。回到原版的中性色，主题色只由 ColorScheme 提供。
+    final surface = isDark ? const Color(0xFF121212) : const Color(0xFFF7F8FA);
+    final cardColor = isDark ? const Color(0xFF1E1E1E) : Colors.white;
+    final elevated = isDark ? const Color(0xFF262626) : Colors.white;
+    final borderColor = isDark ? Colors.white12 : Colors.black12;
 
     final baseText = Typography.material2021(platform: TargetPlatform.android)
         .black
@@ -119,15 +120,16 @@ class SmartTeachApp extends StatelessWidget {
       cardTheme: CardThemeData(
         color: cardColor,
         elevation: 0,
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        // 原版外观：圆角 12、无描边。描边会把卡片画成一圈线框，
+        // 浅色下比背景还重，整页看着像表格。间距统一交给列表的 padding。
+        margin: const EdgeInsets.symmetric(vertical: 6),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-          side: BorderSide(color: borderColor, width: 0.8),
+          borderRadius: BorderRadius.circular(12),
         ),
       ),
       dividerTheme: DividerThemeData(
         color: borderColor,
-        thickness: 0.8,
+        thickness: 0.6,
       ),
       snackBarTheme:
           const SnackBarThemeData(behavior: SnackBarBehavior.floating),

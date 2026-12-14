@@ -85,18 +85,8 @@ class _ProfilePageState extends State<ProfilePage> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('我的')),
-      body: Theme(
-        data: Theme.of(context).copyWith(
-          // 设置卡片回到原版外观：圆角 12、无描边；左右留白交给列表本身，
-          // 不再叠一层 margin（之前比原版窄了 32px）。
-          cardTheme: Theme.of(context).cardTheme.copyWith(
-                margin: const EdgeInsets.symmetric(vertical: 6),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-        ),
-        child: ListView(
+      // 卡片外观统一由全局 cardTheme 提供（圆角 12、无描边、纵向 6）。
+      body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
             if (auth.isLoggedIn) ..._buildLoggedIn(auth) else ..._buildGuest(),
@@ -113,7 +103,6 @@ class _ProfilePageState extends State<ProfilePage> {
             const SizedBox(height: 16),
           ],
         ),
-      ),
     );
   }
 
