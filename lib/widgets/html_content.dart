@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 // flutter_html 也导出了同名导航类型，这里隐藏掉，统一用 WebView 的版本。
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+// 自动播放策略只在 Android 平台控制器上暴露，通用接口没有这个能力。
+import 'package:webview_flutter_android/webview_flutter_android.dart' as wva;
 
 import '../core/image_saver.dart';
 import '../core/services/forum_service.dart';
@@ -1834,6 +1836,22 @@ class _InlineEmbedPlayer extends StatefulWidget {
   State<_InlineEmbedPlayer> createState() => _InlineEmbedPlayerState();
 }
 
+/// 允许媒体自动播放。
+///
+/// B站 / 网易云的播放按钮是 JS 调 play()。默认策略下 WebView 会判定
+/// 「非用户手势」而拒绝播放，所以要把这条限制关掉。
+/// 4.x 里这个能力只在 Android 的平台控制器上，通用接口没有，
+/// 因此必须做类型判断；其它平台直接跳过（iOS 侧行为本就不同）。
+Future<void> _allowAutoPlay(WebViewController controller) async {
+  if (controller is wva.AndroidWebViewController) {
+    try {
+      await controller.setMediaPlaybackRequiresUserGesture(false);
+    } catch (_) {
+      // 平台实现不支持时忽略，播放器会退回需要点两次的默认行为。
+    }
+  }
+}
+
 /// 桌面 UA：给没有 viewport meta 的页面（网易云）用，避免移动端按 980 宽缩放。
 const String _desktopUserAgent =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
@@ -1854,7 +1872,6 @@ class _InlineEmbedPlayerState extends State<_InlineEmbedPlayer> {
 
     final controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setMediaPlaybackRequiresUserGesture(false)
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageFinished: (_) {
@@ -1939,9 +1956,6 @@ class _InlineEmbedPlayerState extends State<_InlineEmbedPlayer> {
   WebViewController _createController(BuildContext context) {
     final controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      // 窗口态也必须允许媒体播放：B站 / 网易云的播放按钮是 JS 调 play()，
-      // 默认策略下 WebView 会判定「非用户手势」而拒绝播放。
-      ..setMediaPlaybackRequiresUserGesture(false)
       ..setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: _onNavigation,
@@ -1968,6 +1982,8 @@ class _InlineEmbedPlayerState extends State<_InlineEmbedPlayer> {
     } else {
       controller.loadRequest(Uri.parse(widget.src));
     }
+
+    _allowAutoPlay(controller);
 
     // 底色跟着主题走：深色模式下不再先闪一块白。
     WebViewTheme.applyBackground(context);
@@ -2083,6 +2099,45 @@ class _EmbedPlayerPageState extends State<_EmbedPlayerPage> {
   WebViewController? _controller;
 
   bool get _isMusic => widget.platform == 'netease';
+
+  /// webview_flutter 4.x：配置全在 controller 上，控件只负责显示。
+  WebViewController _ensureController(BuildContext context, bool dark) {
+    final existing = _controller;
+    if (existing != null) return existing;
+
+    final controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) {
+            if (!mounted) return;
+            WebViewTheme.paintDarkPage(
+              _controller,
+              dark: WebViewTheme.isDark(context),
+              extraCss: _isMusic ? WebViewTheme.neteasePlayerCss : '',
+            );
+          },
+        ),
+      );
+
+    if (_isMusic) {
+      controller.setUserAgent(_desktopUserAgent);
+      // 网易云要带 Referer，只能走 loadRequest。
+      controller.loadRequest(
+        Uri.parse(widget.src),
+        headers: const {'Referer': 'https://music.163.com/'},
+      );
+    } else {
+      controller.loadRequest(Uri.parse(widget.src));
+    }
+
+    WebViewTuning.allowMixedContent(
+      backgroundColor: dark ? WebViewTheme.darkBackground : Colors.white,
+    );
+    _allowAutoPlay(controller);
+    _controller = controller;
+    return controller;
+  }
 
   @override
   Widget build(BuildContext context) {
