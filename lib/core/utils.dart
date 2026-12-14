@@ -1261,12 +1261,40 @@ const Set<String> _kHtmlVoidTags = {
 /// 这是服务端产出、跟界面语言无关，所以只能在展示层改。只替换「整段就是
 /// 这个默认词」的 summary，用户自己写的 `[details=标题]` 原样保留。
 String localizeHtmlLabels(String html) {
-  if (html.isEmpty || !html.contains('<summary')) return html;
-  return html.replaceAllMapped(
+  if (html.isEmpty) return html;
+  final cleaned = stripHtmlScripts(html);
+  if (!cleaned.contains('<summary')) return cleaned;
+  return cleaned.replaceAllMapped(
     RegExp(r'(<summary\b[^>]*>)\s*details\s*(</summary>)',
         caseSensitive: false),
     (m) => '${m[1]}详情${m[2]}',
   );
+}
+
+/// 去掉正文里的 `<script>` / `<style>` 整段。
+///
+/// s9e/TextFormatter 会在每个 `<pre><code>` 后面塞一段 hljs 高亮加载器：
+/// 一个带 integrity 的 `<script src=...>` 加一段内联脚本。网页端正常执行，
+/// 但 flutter_html 不跑脚本，只会把脚本内容当成普通文字排进正文——
+/// `d/27` 有 40 处，正文上方于是糊成一片叠字。
+///
+/// `<style>` 同理：样式表内容不该出现在正文里。用非贪婪匹配到闭合标签，
+/// 避免跨过多个脚本把中间的真实内容一起吃掉。
+String stripHtmlScripts(String html) {
+  if (!html.contains('<script') && !html.contains('<style')) return html;
+  return html
+      .replaceAll(
+        RegExp(r'<script\b[^>]*>[\s\S]*?</script\s*>', caseSensitive: false),
+        '',
+      )
+      .replaceAll(
+        RegExp(r'<script\b[^>]*/>', caseSensitive: false),
+        '',
+      )
+      .replaceAll(
+        RegExp(r'<style\b[^>]*>[\s\S]*?</style\s*>', caseSensitive: false),
+        '',
+      );
 }
 
 List<String> splitLongHtml(String html, {int chunkSize = 2400}) {
