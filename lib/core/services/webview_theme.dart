@@ -71,7 +71,7 @@ h2 .title .sub{color:#9aa0a6 !important;}
 })();
 ''';
     try {
-      await controller.evaluateJavascript(js);
+      await controller.runJavaScript(js);
     } catch (e, s) {
       AppLogger.instance.swallow('webview_theme', 'unknown', e, s);
       // 页面已跳走 / WebView 已销毁，忽略。

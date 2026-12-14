@@ -58,7 +58,7 @@ class _WebLoginPageState extends State<WebLoginPage> {
   }) async {
     final value = dark ? '["dark"]' : '["default"]';
     try {
-      await controller.evaluateJavascript('''
+      await controller.runJavaScript('''
 (function(){
   try {
     localStorage.setItem('themeAlgorithm', '$value');
@@ -74,7 +74,7 @@ class _WebLoginPageState extends State<WebLoginPage> {
   /// 检查深色样式有没有真的生效，而不只是 localStorage 写进去了。
   Future<bool> _pageIsDark(WebViewController controller) async {
     try {
-      final r = await controller.evaluateJavascript('''
+      final r = (await controller.runJavaScriptReturningResult('''
 (function(){
   try {
     var t = localStorage.getItem('themeAlgorithm') || '';
@@ -82,7 +82,7 @@ class _WebLoginPageState extends State<WebLoginPage> {
         !!document.querySelector('.login-panel-dark') ? '1' : '0';
   } catch (e) { return '0'; }
 })();
-''');
+''')).toString();
       return r.trim() == '1';
     } catch (e, s) {
       AppLogger.instance.swallow('web_login_page', '_pageIsDark', e, s);
@@ -181,7 +181,8 @@ class _WebLoginPageState extends State<WebLoginPage> {
   Future<Map<String, String>?> _readPayload(WebViewController ctrl) async {
     String payloadJson = '';
     try {
-      payloadJson = (await ctrl.evaluateJavascript(_payloadJs)).trim();
+      payloadJson =
+          (await ctrl.runJavaScriptReturningResult(_payloadJs)).toString().trim();
     } catch (e, s) {
       AppLogger.instance.swallow('web_login_page', '_onPageFinished', e, s);
       payloadJson = '';
