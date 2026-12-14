@@ -741,14 +741,31 @@ class _HtmlContentState extends State<HtmlContent> {
       );
     }
 
-    return Html(
-      data: localizeHtmlLabels(segment),
+    // 两个分支统一走 HtmlParser：flutter_html 3.0 的 `Html` widget 已经把
+    // customRender 换成了 extensions，而正文的六个标签（hr / a / pre /
+    // img / span / div）都依赖「拿到已解析子控件再包装」的旧语义，
+    // 换成 TagExtension 会丢掉子控件、需要整体重写。HtmlParser 在 3.0
+    // 里仍保留这套接口，所以用它承载同一份 customRender。
+    return HtmlParser(
+      key: null,
+      htmlData: HtmlParser.parseHTML(localizeHtmlLabels(segment)),
       onLinkTap: (url, ctx, attributes, element) {
         _handleLink(context, url, imageUrls,
             attributes: attributes, element: element);
       },
-      customRender: customRender,
+      onAnchorTap: null,
+      onImageTap: null,
+      onCssParseError: null,
+      onImageError: null,
+      onMathError: null,
+      shrinkWrap: false,
+      selectable: false,
       style: styles,
+      customRender: customRender,
+      imageRenders: defaultImageRenders,
+      tagsList: Html.tags,
+      navigationDelegateForIframe: null,
+      selectionControls: null,
     );
   }
 
