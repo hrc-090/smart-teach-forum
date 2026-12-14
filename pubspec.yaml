@@ -54,7 +54,7 @@ dependencies:
   path_provider: ^2.1.4
   # 帖子正文 HTML 渲染。注意：html_content.dart 深度使用了它的
   # API（CustomRender / RenderContext / Style），不能简单删掉依赖。
-  flutter_html: ^3.0.0
+  flutter_html: 3.0.0-beta.2
   # 直接解析 dom 节点（正文按块切分、链接识别都靠它），
   # 显式声明，不依赖 flutter_html 的传递依赖。
   html: ^0.15.4
