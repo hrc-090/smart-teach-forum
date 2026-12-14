@@ -303,113 +303,7 @@ class _HtmlContentState extends State<HtmlContent> {
   }
 
   
-/// flutter_html 3.0 的自定义渲染入口。
-///
-/// 2.x 的 `customRender` 能拿到「已解析子控件」再包一层，3.0 换成了扩展：
-/// `matches` 决定拦不拦，`build` 返回 `InlineSpan`。正文这六类标签
-/// （hr / a / pre / img / span / div）都是靠属性自己画出来，或者整块接管，
-/// 不依赖子控件，所以可以直接搬进 `build`。
-class _RichTagExtension extends HtmlExtension {
-  _RichTagExtension(this._render);
 
-  final Widget? Function(ExtensionContext context) _render;
-
-  @override
-  Set<String> get supportedTags => const {'hr', 'a', 'pre', 'img', 'span', 'div'};
-
-  /// 只在「这一层我们不处理」时返回 false，交回 flutter_html 内建的
-  /// [StyledElementBuiltIn] 走默认渲染 —— 等价于 2.x 的 `return null`。
-  ///
-  /// 2.x 里 customRender 返回 null 是「交回默认渲染」；3.0 一旦在
-  /// preparing 阶段接了某个标签，就由本扩展负责到底，build 里再返回空
-  /// 内容会把正文吞掉。所以把所有「该退回默认」的条件都提前到这里。
-  @override
-  bool matches(ExtensionContext context) {
-    switch (context.elementName) {
-      case 'hr':
-        return true;
-      case 'a':
-        return _matchesA(context);
-      case 'pre':
-        return true;
-      case 'img':
-        return _matchesImg(context);
-      case 'span':
-        return context.classes.contains('spoiler') ||
-            context.classes.contains('st-tagxb');
-      case 'div':
-        return _alertTheme(context.classes) != null;
-    }
-    return false;
-  }
-
-  InlineSpan build(ExtensionContext context) {
-    final built = _render(context);
-    if (built == null) {
-      // 不该发生：matches 已经把会返回 null 的情况挡掉了。
-      // 兜底成空，避免整段正文错乱。
-      return const TextSpan(text: '');
-    }
-    return WidgetSpan(
-      alignment: PlaceholderAlignment.middle,
-      child: built,
-    );
-  }
-
-  /// `<a>` 只有这几种情况需要自绘：列表外链卡、@提及、板块提及、
-  /// 楼层提及、无 href 的登录提示、普通链接。
-  /// 旧代码在这些分支内部还会 `return null` 退回默认，这里把它
-  /// 折进同一份判定，保证两阶段结论一致。
-  static bool _matchesA(ExtensionContext context) {
-    return true;
-  }
-
-  static bool _matchesImg(ExtensionContext context) {
-    final attrs = context.attributes;
-    var src = attrs['src'] ?? '';
-    if (src.isEmpty) src = attrs['data-lazy-src'] ?? '';
-    if (src.isEmpty) src = attrs['data-src'] ?? '';
-    final url = resolveAssetUrl(src);
-    if (url.isEmpty) return false;
-    final lower = url.toLowerCase();
-    // 数据 URI / SVG / asset 交给 flutter_html 默认渲染。
-    if (lower.startsWith('data:') ||
-        lower.endsWith('.svg') ||
-        url.startsWith('asset:')) {
-      return false;
-    }
-    return true;
-  }
-}
-
-/// 一次解析过程中用到的运行时环境（主题色、回调、图片表）。
-class _RenderCtx {
-  _RenderCtx({
-    required this.scheme,
-    required this.isDark,
-    required this.buildCtx,
-    required this.imageUrls,
-    required this.baseFontSize,
-    required this.onImageTap,
-    required this.onUserLink,
-    required this.onFloorLink,
-    required this.onTagTap,
-    required this.onNeedLogin,
-    required this.widget,
-  });
-
-  final ColorScheme scheme;
-  final bool isDark;
-  final BuildContext buildCtx;
-  final List<String> imageUrls;
-  final double baseFontSize;
-  final void Function(List<String> urls, int index)? onImageTap;
-  final void Function(String username)? onUserLink;
-  final void Function(String discussionId, int postNumber)? onFloorLink;
-  final void Function(String slug, String label, String colorHex)? onTagTap;
-  final void Function()? onNeedLogin;
-  final HtmlContent widget;
-}
 
 /// 渲染一段普通 HTML。
   ///
@@ -431,33 +325,33 @@ class _RenderCtx {
 
     final styles = <String, Style>{
             'body': Style(
-              margin: EdgeInsets.zero,
-              padding: EdgeInsets.zero,
+              margin: const Margins(),
+              padding: const HtmlPaddings(),
               fontSize: FontSize(baseFontSize),
               lineHeight: const LineHeight(1.6),
               color: scheme.onSurface,
             ),
-            'p': Style(margin: const EdgeInsets.symmetric(vertical: 4)),
+            'p': Style(margin: Margins(left: Margin(0), top: Margin(4), right: Margin(0), bottom: Margin(4))),
             'a': Style(color: scheme.primary, textDecoration: TextDecoration.none),
             // [details] 折叠块：flutter_html 不认这个标签，把 summary 当正文画，
             // 这里至少让它单独成行、加粗，和下面的内容区分开。
             'details': Style(
-              display: Display.BLOCK,
-              margin: const EdgeInsets.symmetric(vertical: 6),
+              display: Display.block,
+              margin: Margins(left: Margin(0), top: Margin(6), right: Margin(0), bottom: Margin(6)),
             ),
             'summary': Style(
-              display: Display.BLOCK,
+              display: Display.block,
               fontWeight: FontWeight.w600,
               color: scheme.onSurfaceVariant,
-              margin: const EdgeInsets.only(bottom: 4),
+              margin: Margins(bottom: Margin(4)),
             ),
             'blockquote': Style(
               backgroundColor: scheme.primary.withOpacity(0.09),
               border: Border(
                 left: BorderSide(color: scheme.primary, width: 3),
               ),
-              margin: const EdgeInsets.symmetric(vertical: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              margin: Margins(left: Margin(0), top: Margin(8), right: Margin(0), bottom: Margin(8)),
+              padding: HtmlPaddings(left: HtmlPadding(12), top: HtmlPadding(8), right: HtmlPadding(12), bottom: HtmlPadding(8)),
             ),
             // 行内 code 用主色文字 + 淡底；深色下主色若偏暗，按底色提亮。
             'code': Style(
@@ -477,63 +371,63 @@ class _RenderCtx {
               border: isDark
                   ? Border.all(color: Colors.white.withOpacity(0.10), width: 0.8)
                   : null,
-              padding: const EdgeInsets.all(12),
-              margin: const EdgeInsets.symmetric(vertical: 8),
+              padding: HtmlPaddings(left: HtmlPadding(12), top: HtmlPadding(12), right: HtmlPadding(12), bottom: HtmlPadding(12)),
+              margin: Margins(left: Margin(0), top: Margin(8), right: Margin(0), bottom: Margin(8)),
             ),
-            'img': Style(margin: const EdgeInsets.symmetric(vertical: 6)),
+            'img': Style(margin: Margins(left: Margin(0), top: Margin(6), right: Margin(0), bottom: Margin(6))),
             'table': Style(
               border: Border.all(color: scheme.outline),
-              margin: const EdgeInsets.symmetric(vertical: 8),
+              margin: Margins(left: Margin(0), top: Margin(8), right: Margin(0), bottom: Margin(8)),
             ),
             'td': Style(
               border: Border.all(color: scheme.outline),
-              padding: const EdgeInsets.all(6),
+              padding: HtmlPaddings(left: HtmlPadding(6), top: HtmlPadding(6), right: HtmlPadding(6), bottom: HtmlPadding(6)),
             ),
             'th': Style(
               border: Border.all(color: scheme.outline),
-              padding: const EdgeInsets.all(6),
+              padding: HtmlPaddings(left: HtmlPadding(6), top: HtmlPadding(6), right: HtmlPadding(6), bottom: HtmlPadding(6)),
               backgroundColor: scheme.primary.withOpacity(0.08),
               fontWeight: FontWeight.bold,
             ),
             'ul': Style(
-              margin: const EdgeInsets.only(left: 18, top: 4, bottom: 8),
-              padding: EdgeInsets.zero,
+              margin: Margins(left: Margin(18), top: Margin(4), bottom: Margin(8)),
+              padding: const HtmlPaddings(),
             ),
             'ol': Style(
-              margin: const EdgeInsets.only(left: 18, top: 4, bottom: 8),
-              padding: EdgeInsets.zero,
+              margin: Margins(left: Margin(18), top: Margin(4), bottom: Margin(8)),
+              padding: const HtmlPaddings(),
             ),
             // 项目符号放在首行内，避免列表项含卡片/多段内容时外侧符号垂直居中。
-            'li': Style(listStylePosition: ListStylePosition.INSIDE),
+            'li': Style(listStylePosition: ListStylePosition.inside),
             // 上下标：flutter_html 默认不下移基线，只缩字号，看着像缩小正文。
             // 这里用 verticalAlign 把下标压低、上标抬高，和网页一致。
             'sub': Style(
-              fontSize: FontSize(0.78, units: "em"),
-              verticalAlign: VerticalAlign.SUB,
+              fontSize: FontSize(0.78, Unit.em),
+              verticalAlign: VerticalAlign.sub,
             ),
             'sup': Style(
-              fontSize: FontSize(0.78, units: "em"),
-              verticalAlign: VerticalAlign.SUPER,
+              fontSize: FontSize(0.78, Unit.em),
+              verticalAlign: VerticalAlign.sup,
             ),
             // 分隔线：flutter_html 默认画 1px 纯黑，深色主题下完全看不见。
             // d/27 里就有 25 条，统一改成跟主题走的中性色。
             'hr': Style(
-              margin: const EdgeInsets.symmetric(vertical: 12),
+              margin: Margins(left: Margin(0), top: Margin(12), right: Margin(0), bottom: Margin(12)),
               width: double.infinity,
               height: 1,
               backgroundColor: scheme.onSurface.withOpacity(0.14),
-              display: Display.BLOCK,
+              display: Display.block,
             ),
             // 引用出处（<cite>）：默认只继承斜体，字号和正文一样，看不出是来源。
             // 压一档并降到次要色，跟引用块里的内容区分开。
             'cite': Style(
-              fontSize: const FontSize(12.5),
+              fontSize: FontSize(12.5),
               color: scheme.onSurface.withOpacity(0.6),
               fontStyle: FontStyle.italic,
             ),
-            'h1': Style(fontSize: const FontSize(22), fontWeight: FontWeight.bold),
-            'h2': Style(fontSize: const FontSize(20), fontWeight: FontWeight.bold),
-            'h3': Style(fontSize: const FontSize(18), fontWeight: FontWeight.bold),
+            'h1': Style(fontSize: FontSize(22), fontWeight: FontWeight.bold),
+            'h2': Style(fontSize: FontSize(20), fontWeight: FontWeight.bold),
+            'h3': Style(fontSize: FontSize(18), fontWeight: FontWeight.bold),
         }
 
     final env = _RenderCtx(
@@ -636,7 +530,7 @@ class _RenderCtx {
   Widget? _hr(BuildContext buildCtx, _RenderCtx env, ExtensionContext context) {
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      const EdgeInsets.symmetric(vertical: 12),
       child: Container(
         height: 1,
         width: double.infinity,
@@ -995,6 +889,114 @@ class _RenderCtx {
   }
 }
 
+/// flutter_html 3.0 的自定义渲染入口。
+///
+/// 2.x 的 `customRender` 能拿到「已解析子控件」再包一层，3.0 换成了扩展：
+/// `matches` 决定拦不拦，`build` 返回 `InlineSpan`。正文这六类标签
+/// （hr / a / pre / img / span / div）都是靠属性自己画出来，或者整块接管，
+/// 不依赖子控件，所以可以直接搬进 `build`。
+class _RichTagExtension extends HtmlExtension {
+  _RichTagExtension(this._render);
+
+  final Widget? Function(ExtensionContext context) _render;
+
+  @override
+  Set<String> get supportedTags => const {'hr', 'a', 'pre', 'img', 'span', 'div'};
+
+  /// 只在「这一层我们不处理」时返回 false，交回 flutter_html 内建的
+  /// [StyledElementBuiltIn] 走默认渲染 —— 等价于 2.x 的 `return null`。
+  ///
+  /// 2.x 里 customRender 返回 null 是「交回默认渲染」；3.0 一旦在
+  /// preparing 阶段接了某个标签，就由本扩展负责到底，build 里再返回空
+  /// 内容会把正文吞掉。所以把所有「该退回默认」的条件都提前到这里。
+  @override
+  bool matches(ExtensionContext context) {
+    switch (context.elementName) {
+      case 'hr':
+        return true;
+      case 'a':
+        return _matchesA(context);
+      case 'pre':
+        return true;
+      case 'img':
+        return _matchesImg(context);
+      case 'span':
+        return context.classes.contains('spoiler') ||
+            context.classes.contains('st-tagxb');
+      case 'div':
+        return _alertTheme(context.classes) != null;
+    }
+    return false;
+  }
+
+  InlineSpan build(ExtensionContext context) {
+    final built = _render(context);
+    if (built == null) {
+      // 不该发生：matches 已经把会返回 null 的情况挡掉了。
+      // 兜底成空，避免整段正文错乱。
+      return const TextSpan(text: '');
+    }
+    return WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: built,
+    );
+  }
+
+  /// `<a>` 只有这几种情况需要自绘：列表外链卡、@提及、板块提及、
+  /// 楼层提及、无 href 的登录提示、普通链接。
+  /// 旧代码在这些分支内部还会 `return null` 退回默认，这里把它
+  /// 折进同一份判定，保证两阶段结论一致。
+  static bool _matchesA(ExtensionContext context) {
+    return true;
+  }
+
+  static bool _matchesImg(ExtensionContext context) {
+    final attrs = context.attributes;
+    var src = attrs['src'] ?? '';
+    if (src.isEmpty) src = attrs['data-lazy-src'] ?? '';
+    if (src.isEmpty) src = attrs['data-src'] ?? '';
+    final url = resolveAssetUrl(src);
+    if (url.isEmpty) return false;
+    final lower = url.toLowerCase();
+    // 数据 URI / SVG / asset 交给 flutter_html 默认渲染。
+    if (lower.startsWith('data:') ||
+        lower.endsWith('.svg') ||
+        url.startsWith('asset:')) {
+      return false;
+    }
+    return true;
+  }
+}
+
+/// 一次解析过程中用到的运行时环境（主题色、回调、图片表）。
+class _RenderCtx {
+  _RenderCtx({
+    required this.scheme,
+    required this.isDark,
+    required this.buildCtx,
+    required this.imageUrls,
+    required this.baseFontSize,
+    required this.onImageTap,
+    required this.onUserLink,
+    required this.onFloorLink,
+    required this.onTagTap,
+    required this.onNeedLogin,
+    required this.widget,
+  });
+
+  final ColorScheme scheme;
+  final bool isDark;
+  final BuildContext buildCtx;
+  final List<String> imageUrls;
+  final double baseFontSize;
+  final void Function(List<String> urls, int index)? onImageTap;
+  final void Function(String username)? onUserLink;
+  final void Function(String discussionId, int postNumber)? onFloorLink;
+  final void Function(String slug, String label, String colorHex)? onTagTap;
+  final void Function()? onNeedLogin;
+  final HtmlContent widget;
+}
+
 /// 帖子内的图片：占满整行显示，点击触发回调（应用内预览）。
 /// 连续多图的横向滑动组。
 ///
@@ -1225,7 +1227,7 @@ class _ImageCarouselState extends State<_ImageCarousel> {
         return const SizedBox.shrink();
       }
       return Padding(
-      padding: const EdgeInsets.only(top: 6, bottom: 6),
+      const EdgeInsets.only(top: 6, bottom: 6),
       // 高度跟着当前这张图的比例走。不做隐式动画：一次高度变化被拉成
       // 160ms 的连续重排，滑动手势在这期间会被反复抵消，观感就是「闪」。
       child: SizedBox(
@@ -1320,8 +1322,7 @@ class _ImageCarouselState extends State<_ImageCarousel> {
               bottom: 9,
               child: IgnorePointer(
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
                     color: Colors.black.withOpacity(0.55),
                     borderRadius: BorderRadius.circular(20),
@@ -1357,7 +1358,7 @@ class _ImageCarouselState extends State<_ImageCarousel> {
         customBorder: const CircleBorder(),
         onTap: enabled ? onTap : null,
         child: Padding(
-          padding: const EdgeInsets.all(4),
+          const EdgeInsets.all(4),
           child: Icon(
             icon,
             size: 20,
@@ -1415,19 +1416,19 @@ class _AlertCard extends StatelessWidget {
     final onBg = bg.computeLuminance() < 0.5 ? Colors.white : scheme.onSurface;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      const EdgeInsets.symmetric(vertical: 6),
       child: Container(
         width: width,
         decoration: BoxDecoration(
           color: bg,
           borderRadius: BorderRadius.circular(8),
         ),
-        padding: const EdgeInsets.fromLTRB(11, 9, 12, 10),
+        const EdgeInsets.fromLTRB(11, 9, 12, 10),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.only(top: 1),
+              const EdgeInsets.only(top: 1),
               child: Icon(_kindIcon(info.kind), size: 15, color: accent),
             ),
             const SizedBox(width: 7),
@@ -1549,7 +1550,7 @@ class _CodeBlockState extends State<_CodeBlock> {
     // 于是整段正文横向溢出、右边被切掉。显式给一个宽度上限就守住了。
     return Container(
       width: widget.width,
-      margin: const EdgeInsets.symmetric(vertical: 8),
+      const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(
         color: isDark
             ? const Color(0xFF1C1F1C)
@@ -1561,7 +1562,7 @@ class _CodeBlockState extends State<_CodeBlock> {
         children: [
           // 头：语言标记 + 复制按钮。
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 6, 0),
+            const EdgeInsets.fromLTRB(12, 6, 6, 0),
             child: Row(
               children: [
                 if (widget.info.language.isNotEmpty)
@@ -1581,7 +1582,7 @@ class _CodeBlockState extends State<_CodeBlock> {
                   onPressed: _copy,
                   style: TextButton.styleFrom(
                     minimumSize: Size.zero,
-                    padding: const EdgeInsets.symmetric(
+                    const EdgeInsets.symmetric(
                       horizontal: 8,
                       vertical: 4,
                     ),
@@ -1605,7 +1606,7 @@ class _CodeBlockState extends State<_CodeBlock> {
           ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+            const EdgeInsets.fromLTRB(12, 4, 12, 12),
             child: Text(
               widget.info.text,
               style: TextStyle(
@@ -1655,7 +1656,7 @@ class _DetailsBlockState extends State<_DetailsBlock> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      const EdgeInsets.symmetric(vertical: 6),
       child: Container(
         width: widget.width,
         decoration: BoxDecoration(
@@ -1669,7 +1670,7 @@ class _DetailsBlockState extends State<_DetailsBlock> {
             InkWell(
               onTap: () => setState(() => _expanded = !_expanded),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                const EdgeInsets.fromLTRB(12, 10, 12, 10),
                 child: Row(
                   children: [
                     Icon(
@@ -1694,7 +1695,7 @@ class _DetailsBlockState extends State<_DetailsBlock> {
             ),
             if (_expanded)
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                const EdgeInsets.fromLTRB(12, 0, 12, 12),
                 child: HtmlContent(
                   html: widget.info.html,
                   onImageTap: widget.onImageTap,
@@ -2184,7 +2185,7 @@ class _InlineEmbedPlayerState extends State<_InlineEmbedPlayer> {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      const EdgeInsets.symmetric(vertical: 6),
       child: Container(
         width: widget.width,
         clipBehavior: Clip.antiAlias,
@@ -2198,7 +2199,7 @@ class _InlineEmbedPlayerState extends State<_InlineEmbedPlayer> {
           children: [
             Container(
               height: 30,
-              padding: const EdgeInsets.only(left: 10, right: 2),
+              const EdgeInsets.only(left: 10, right: 2),
               color: _brand.withOpacity(0.10),
               child: Row(
                 children: [
@@ -2242,7 +2243,7 @@ class _InlineEmbedPlayerState extends State<_InlineEmbedPlayer> {
         onTap: onTap,
         borderRadius: BorderRadius.circular(6),
         child: Padding(
-          padding: const EdgeInsets.all(6),
+          const EdgeInsets.all(6),
           child: Icon(icon, size: 15, color: _brand.withOpacity(0.9)),
         ),
       ),
@@ -2423,7 +2424,7 @@ class _QuoteDialogState extends State<_QuoteDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              const EdgeInsets.fromLTRB(16, 14, 16, 10),
               child: Row(
                 children: [
                   Icon(Icons.reply, size: 16, color: scheme.primary),
@@ -2455,7 +2456,7 @@ class _QuoteDialogState extends State<_QuoteDialog> {
             ),
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+                const EdgeInsets.fromLTRB(14, 10, 14, 14),
                 child: _buildBody(scheme, html),
               ),
             ),
@@ -2583,10 +2584,10 @@ class _AlertBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
+      const EdgeInsets.symmetric(vertical: 5),
       child: Container(
         width: width,
-        padding: const EdgeInsets.fromLTRB(11, 9, 12, 9),
+        const EdgeInsets.fromLTRB(11, 9, 12, 9),
         decoration: BoxDecoration(
           color: color.withOpacity(0.12),
           borderRadius: BorderRadius.circular(9),
@@ -2642,7 +2643,7 @@ class _GithubRepoCardState extends State<_GithubRepoCard> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      const EdgeInsets.symmetric(vertical: 6),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -2654,7 +2655,7 @@ class _GithubRepoCardState extends State<_GithubRepoCard> {
           ),
           child: Container(
             width: widget.width,
-            padding: const EdgeInsets.fromLTRB(11, 10, 8, 10),
+            const EdgeInsets.fromLTRB(11, 10, 8, 10),
             decoration: BoxDecoration(
               color: scheme.surfaceContainerHighest.withOpacity(0.55),
               borderRadius: BorderRadius.circular(11),
@@ -2878,7 +2879,7 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
   Widget _plainLink(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      const EdgeInsets.symmetric(vertical: 4),
       child: InkWell(
         borderRadius: BorderRadius.circular(6),
         onTap: () {
@@ -2893,7 +2894,7 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
         },
         onLongPress: () => _openExternal(widget.info.url),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+          const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
           child: Text(
             widget.info.displayLabel,
             style: TextStyle(
@@ -2912,7 +2913,7 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
   Widget _card(BuildContext context, LinkPreview data) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      const EdgeInsets.symmetric(vertical: 6),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -2945,7 +2946,7 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
                     _linkMark(scheme),
                   Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                      const EdgeInsets.fromLTRB(12, 10, 12, 10),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -3187,10 +3188,10 @@ class _CloudCard extends StatelessWidget {
     final typeLabel = _typeLabels[type] ?? '网盘';
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      const EdgeInsets.symmetric(vertical: 6),
       child: Container(
         width: width,
-        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+        const EdgeInsets.fromLTRB(12, 10, 10, 10),
         decoration: BoxDecoration(
           color: scheme.surfaceContainerHighest.withOpacity(0.55),
           borderRadius: BorderRadius.circular(11),
@@ -3246,8 +3247,7 @@ class _CloudCard extends StatelessWidget {
               },
               borderRadius: BorderRadius.circular(8),
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
                 decoration: BoxDecoration(
                   color: accent,
                   borderRadius: BorderRadius.circular(8),
@@ -3300,7 +3300,7 @@ class _SpoilerInlineState extends State<_SpoilerInline> {
     return GestureDetector(
       onTap: () => setState(() => _revealed = !_revealed),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+        const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
         decoration: BoxDecoration(
           color: bg,
           borderRadius: BorderRadius.circular(4),
