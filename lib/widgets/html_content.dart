@@ -530,7 +530,7 @@ class _HtmlContentState extends State<HtmlContent> {
   Widget? _hr(BuildContext buildCtx, _RenderCtx env, ExtensionContext context) {
 
     return Padding(
-      const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Container(
         height: 1,
         width: double.infinity,
@@ -1227,7 +1227,7 @@ class _ImageCarouselState extends State<_ImageCarousel> {
         return const SizedBox.shrink();
       }
       return Padding(
-      const EdgeInsets.only(top: 6, bottom: 6),
+      padding: const EdgeInsets.only(top: 6, bottom: 6),
       // 高度跟着当前这张图的比例走。不做隐式动画：一次高度变化被拉成
       // 160ms 的连续重排，滑动手势在这期间会被反复抵消，观感就是「闪」。
       child: SizedBox(
@@ -1322,7 +1322,7 @@ class _ImageCarouselState extends State<_ImageCarousel> {
               bottom: 9,
               child: IgnorePointer(
                 child: Container(
-                  const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
                     color: Colors.black.withOpacity(0.55),
                     borderRadius: BorderRadius.circular(20),
@@ -1358,7 +1358,7 @@ class _ImageCarouselState extends State<_ImageCarousel> {
         customBorder: const CircleBorder(),
         onTap: enabled ? onTap : null,
         child: Padding(
-          const EdgeInsets.all(4),
+          padding: const EdgeInsets.all(4),
           child: Icon(
             icon,
             size: 20,
@@ -1416,7 +1416,7 @@ class _AlertCard extends StatelessWidget {
     final onBg = bg.computeLuminance() < 0.5 ? Colors.white : scheme.onSurface;
 
     return Padding(
-      const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Container(
         width: width,
         decoration: BoxDecoration(
@@ -1428,7 +1428,7 @@ class _AlertCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              const EdgeInsets.only(top: 1),
+              padding: const EdgeInsets.only(top: 1),
               child: Icon(_kindIcon(info.kind), size: 15, color: accent),
             ),
             const SizedBox(width: 7),
@@ -1562,7 +1562,7 @@ class _CodeBlockState extends State<_CodeBlock> {
         children: [
           // 头：语言标记 + 复制按钮。
           Padding(
-            const EdgeInsets.fromLTRB(12, 6, 6, 0),
+            padding: const EdgeInsets.fromLTRB(12, 6, 6, 0),
             child: Row(
               children: [
                 if (widget.info.language.isNotEmpty)
@@ -1656,7 +1656,7 @@ class _DetailsBlockState extends State<_DetailsBlock> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Container(
         width: widget.width,
         decoration: BoxDecoration(
@@ -1670,7 +1670,7 @@ class _DetailsBlockState extends State<_DetailsBlock> {
             InkWell(
               onTap: () => setState(() => _expanded = !_expanded),
               child: Padding(
-                const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
                 child: Row(
                   children: [
                     Icon(
@@ -1695,7 +1695,7 @@ class _DetailsBlockState extends State<_DetailsBlock> {
             ),
             if (_expanded)
               Padding(
-                const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                 child: HtmlContent(
                   html: widget.info.html,
                   onImageTap: widget.onImageTap,
@@ -2185,7 +2185,7 @@ class _InlineEmbedPlayerState extends State<_InlineEmbedPlayer> {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Container(
         width: widget.width,
         clipBehavior: Clip.antiAlias,
@@ -2243,7 +2243,7 @@ class _InlineEmbedPlayerState extends State<_InlineEmbedPlayer> {
         onTap: onTap,
         borderRadius: BorderRadius.circular(6),
         child: Padding(
-          const EdgeInsets.all(6),
+          padding: const EdgeInsets.all(6),
           child: Icon(icon, size: 15, color: _brand.withOpacity(0.9)),
         ),
       ),
@@ -2424,7 +2424,7 @@ class _QuoteDialogState extends State<_QuoteDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
               child: Row(
                 children: [
                   Icon(Icons.reply, size: 16, color: scheme.primary),
@@ -2456,7 +2456,7 @@ class _QuoteDialogState extends State<_QuoteDialog> {
             ),
             Flexible(
               child: SingleChildScrollView(
-                const EdgeInsets.fromLTRB(14, 10, 14, 14),
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
                 child: _buildBody(scheme, html),
               ),
             ),
@@ -2584,7 +2584,7 @@ class _AlertBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.symmetric(vertical: 5),
       child: Container(
         width: width,
         const EdgeInsets.fromLTRB(11, 9, 12, 9),
@@ -2643,7 +2643,7 @@ class _GithubRepoCardState extends State<_GithubRepoCard> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -2879,7 +2879,7 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
   Widget _plainLink(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: InkWell(
         borderRadius: BorderRadius.circular(6),
         onTap: () {
@@ -2894,7 +2894,7 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
         },
         onLongPress: () => _openExternal(widget.info.url),
         child: Padding(
-          const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
           child: Text(
             widget.info.displayLabel,
             style: TextStyle(
@@ -2913,7 +2913,7 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
   Widget _card(BuildContext context, LinkPreview data) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -2946,7 +2946,7 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
                     _linkMark(scheme),
                   Expanded(
                     child: Padding(
-                      const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -3188,7 +3188,7 @@ class _CloudCard extends StatelessWidget {
     final typeLabel = _typeLabels[type] ?? '网盘';
 
     return Padding(
-      const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Container(
         width: width,
         const EdgeInsets.fromLTRB(12, 10, 10, 10),
@@ -3247,7 +3247,7 @@ class _CloudCard extends StatelessWidget {
               },
               borderRadius: BorderRadius.circular(8),
               child: Container(
-                const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
                 decoration: BoxDecoration(
                   color: accent,
                   borderRadius: BorderRadius.circular(8),
@@ -3300,7 +3300,7 @@ class _SpoilerInlineState extends State<_SpoilerInline> {
     return GestureDetector(
       onTap: () => setState(() => _revealed = !_revealed),
       child: Container(
-        const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
         decoration: BoxDecoration(
           color: bg,
           borderRadius: BorderRadius.circular(4),

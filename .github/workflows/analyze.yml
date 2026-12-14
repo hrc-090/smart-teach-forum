@@ -35,6 +35,10 @@ jobs:
           flutter analyze --no-fatal-infos > /tmp/analyze.log 2>&1
           code=$?
           grep -E " error • " /tmp/analyze.log | sed 's/^ *//' || true
-          echo "===== 错误总数: $(grep -cE ' error • ' /tmp/analyze.log) ====="
+          n=$(grep -cE ' error • ' /tmp/analyze.log)
+          echo "===== 错误总数: $n ====="
           tail -3 /tmp/analyze.log
+          grep -cE " error • " /tmp/analyze.log > /dev/null && true
+          # 有 error 就让任务失败，否则红绿颜色会骗人。
+          if [ "$n" -gt 0 ]; then exit 1; fi
           exit 0
