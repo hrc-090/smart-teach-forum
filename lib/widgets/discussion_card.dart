@@ -323,10 +323,12 @@ class DiscussionCard extends StatelessWidget {
                 for (var i = 0; i < tags.length; i++) ...[
                   if (i > 0) const SizedBox(width: 6),
                   if (childTag != null && tags[i].id == childTag.id)
-                    // Expanded 直接拿走剩余的全部宽度：色块自己也跟着
-                    // 撑满，视觉上就是「把这一行填上」，只在末尾留出
-                    // 省略号的位置。
-                    Expanded(child: _footerChip(tags[i]))
+                    // 用 Flexible 而不是 Expanded：子版名短的时候胶囊
+                    // 只占文字需要的宽度（如「ExamAware」），右侧留白；
+                    // 名字长到放不下时它才收缩，末尾补省略号。
+                    // Expanded 会强制占满整行剩余空间，短名字也会被拉成
+                    // 一条长条，文字挤在左边、右边一大片空色块。
+                    Flexible(child: _footerChip(tags[i]))
                   else
                     _footerChip(tags[i]),
                 ],
