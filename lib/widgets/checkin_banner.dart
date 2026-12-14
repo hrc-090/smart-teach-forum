@@ -375,21 +375,24 @@ class _CheckinBannerState extends State<CheckinBanner> {
               height: 34,
               child: ElevatedButton.icon(
                 onPressed: _checking ? null : _checkIn,
+                // 按钮底是主色实心，图标和文字必须用 onPrimary。
+                // 之前这里写死 scheme.primary，和底色完全相同，
+                // 整个按钮看起来只是一块空的蓝色胶囊。
                 icon: _checking
                     ? SizedBox(
                         width: 15,
                         height: 15,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: scheme.primary,
+                          color: onPrimary,
                         ),
                       )
-                    : Icon(Icons.event_available, size: 16, color: scheme.primary),
+                    : Icon(Icons.event_available, size: 16, color: onPrimary),
                 label: Text(
                   _checking ? '签到中…' : '签到领积分 +5',
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
-                    color: scheme.primary,
+                    color: onPrimary,
                   ),
                 ),
                 style: ElevatedButton.styleFrom(

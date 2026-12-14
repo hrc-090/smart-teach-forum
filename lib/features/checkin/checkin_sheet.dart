@@ -132,6 +132,16 @@ class _CheckinSheetState extends State<CheckinSheet> {
               },
               icon: const Icon(Icons.login),
               label: const Text('去登录'),
+              // 默认 ElevatedButton 是浅色填充 + 主色字，弹窗底色也浅，
+              // 两者几乎同色，只靠一点投影区分，按钮边界看不出来。
+              // 改用主色实心 + onPrimary 文字，轮廓立刻清楚。
+              style: ElevatedButton.styleFrom(
+                backgroundColor: scheme.primary,
+                foregroundColor: scheme.onPrimary,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: const StadiumBorder(),
+              ),
             ),
           ),
         ],
@@ -201,7 +211,14 @@ class _CheckinSheetState extends State<CheckinSheet> {
                 ? const SizedBox(
                     width: 16,
                     height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    // 按钮底是主色实心，转圈用默认色会糊在底色里。
+                    // 这里跟随 foregroundColor（onPrimary）才看得见。
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        scheme.onPrimary,
+                      ),
+                    ),
                   )
                 : Icon(canCheckin ? Icons.event_available : Icons.check_circle),
             label: Text(
