@@ -100,7 +100,7 @@ class _FlagDialogState extends State<FlagDialog> {
           // 主色字」），只换背景成 primary 会让文字和背景同色、整颗按钮糊成
           // 一片。这里显式把前景绑到 onPrimary。
           style: ElevatedButton.styleFrom(
-            foregroundColor: scheme.primary,
+            foregroundColor: scheme.onPrimary,
             backgroundColor: scheme.primary,
           ),
           child: const Text('提交举报'),

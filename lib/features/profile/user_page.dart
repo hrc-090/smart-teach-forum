@@ -588,6 +588,8 @@ class _UserPageState extends State<UserPage>
             height: 14,
             child: CircularProgressIndicator(
               strokeWidth: 2,
+              // 已关注是描边按钮（透明底），用 onSurfaceVariant；
+              // 未关注是主色实心按钮，得用 onPrimary 才看得见。
               color: active ? scheme.onSurfaceVariant : scheme.onPrimary,
             ),
           )
@@ -615,7 +617,10 @@ class _UserPageState extends State<UserPage>
           : ElevatedButton(
               onPressed: _followBusy ? null : _pickFollowLevel,
               style: ElevatedButton.styleFrom(
-                foregroundColor: scheme.primary,
+                // 底色是主色，文字必须用 onPrimary。之前两者都写
+                // scheme.primary，文字和底色完全一样，按钮看起来是
+                // 一片没有字的纯色块。
+                foregroundColor: scheme.onPrimary,
                 backgroundColor: scheme.primary,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 minimumSize: Size.zero,
