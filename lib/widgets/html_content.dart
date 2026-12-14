@@ -1845,6 +1845,47 @@ class _InlineEmbedPlayerState extends State<_InlineEmbedPlayer> {
   bool get _isBili => widget.platform == 'bilibili';
   bool get _isMusic => widget.platform == 'netease';
 
+  /// webview_flutter 4.x：配置全在 controller 上，控件只负责显示。
+  WebViewController? _webCtrl;
+
+  WebViewController _ensureController(BuildContext context, bool dark) {
+    final existing = _webCtrl;
+    if (existing != null) return existing;
+
+    final controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setMediaPlaybackRequiresUserGesture(false)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) {
+            if (!mounted) return;
+            WebViewTheme.paintDarkPage(
+              _webCtrl,
+              dark: WebViewTheme.isDark(context),
+              extraCss: _isMusic ? WebViewTheme.neteasePlayerCss : '',
+            );
+          },
+        ),
+      );
+
+    if (_isMusic) {
+      controller.setUserAgent(_desktopUserAgent);
+      // 网易云要带 Referer，只能走 loadRequest。
+      controller.loadRequest(
+        Uri.parse(widget.src),
+        headers: const {'Referer': 'https://music.163.com/'},
+      );
+    } else {
+      controller.loadRequest(Uri.parse(widget.src));
+    }
+
+    WebViewTuning.allowMixedContent(
+      backgroundColor: dark ? WebViewTheme.darkBackground : Colors.white,
+    );
+    _webCtrl = controller;
+    return controller;
+  }
+
   Color get _brand {
     if (_isBili) return const Color(0xFFFB7299);
     if (_isMusic) return const Color(0xFFE60026);
@@ -1880,6 +1921,57 @@ class _InlineEmbedPlayerState extends State<_InlineEmbedPlayer> {
     if (sameHost || known) return NavigationDecision.navigate;
     launchUrl(uri, mode: LaunchMode.externalApplication);
     return NavigationDecision.prevent;
+  }
+
+  /// webview_flutter 4.x 的写法：控件改成 WebViewWidget(controller:)，
+  /// 所有配置（JS、UA、媒体播放策略）都挪到 controller 上，
+  /// 不再作为 WebView 的构造参数。
+  Widget _buildWebView(BuildContext context) {
+    final controller = _controller;
+    if (controller == null) {
+      // 第一帧先把 controller 建起来，下一帧就能渲染真实控件。
+      _controller = _createController(context);
+      return const ColoredBox(color: Color(0x00000000));
+    }
+    return WebViewWidget(controller: controller);
+  }
+
+  WebViewController _createController(BuildContext context) {
+    final controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      // 窗口态也必须允许媒体播放：B站 / 网易云的播放按钮是 JS 调 play()，
+      // 默认策略下 WebView 会判定「非用户手势」而拒绝播放。
+      ..setMediaPlaybackRequiresUserGesture(false)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onNavigationRequest: _onNavigation,
+          onPageFinished: (_) {
+            if (!mounted) return;
+            WebViewTheme.paintDarkPage(
+              _controller,
+              dark: WebViewTheme.isDark(context),
+              extraCss: _isMusic ? WebViewTheme.neteasePlayerCss : '',
+            );
+          },
+        ),
+      );
+
+    // 网易云 outchain 页面没有 viewport meta：移动 UA 下浏览器按 980 CSS 宽
+    // 排版再整体缩放，播放器会被压成「邮票」。桌面 UA 才能按正常宽度排版。
+    if (_isMusic) {
+      controller.setUserAgent(_desktopUserAgent);
+      // 外链播放器会校验来源，loadRequest 才能附加 Referer。
+      controller.loadRequest(
+        Uri.parse(widget.src),
+        headers: const {'Referer': 'https://music.163.com/'},
+      );
+    } else {
+      controller.loadRequest(Uri.parse(widget.src));
+    }
+
+    // 底色跟着主题走：深色模式下不再先闪一块白。
+    WebViewTheme.applyBackground(context);
+    return controller;
   }
 
   void _openExternal() {
@@ -1947,50 +2039,7 @@ class _InlineEmbedPlayerState extends State<_InlineEmbedPlayer> {
             SizedBox(
               width: widget.width,
               height: widget.height,
-              child: WebView(
-                // 先停在空白页，再由 controller 带 Referer 加载：
-                // 网易云外链播放器会校验来源，`initialUrl` 无法附加请求头。
-                initialUrl: 'about:blank',
-                javascriptMode: JavascriptMode.unrestricted,
-                // 网易云 outchain 页面没有 viewport meta：移动 UA 下浏览器按
-                // 980 CSS 宽排版再整体缩放，播放器会被压成「邮票」，下方还留
-                // 一大片空白——看起来就是「框太小」。桌面 UA 才能按正常 CSS
-                // 宽度排版，跟网页版 iframe 里的观感一致。
-                userAgent: _isMusic ? _desktopUserAgent : null,
-                onWebViewCreated: (controller) {
-                  _controller = controller;
-                  if (_isMusic) {
-                    controller.loadUrl(
-                      widget.src,
-                      headers: const {
-                        'Referer': 'https://music.163.com/',
-                      },
-                    );
-                  } else {
-                    controller.loadUrl(widget.src);
-                  }
-                  // 底色跟着主题走：深色模式下不再先闪一块白。
-                  WebViewTheme.applyBackground(context);
-                },
-                // 播放页本身是白底（网易云）或黑底（B 站），加载完成后再把
-                // 页面底色压成深色，避免深色模式里嵌着一块亮白。
-                onPageFinished: (_) {
-                  if (!mounted) return;
-                  WebViewTheme.paintDarkPage(
-                    _controller,
-                    dark: WebViewTheme.isDark(context),
-                    extraCss: _isMusic ? WebViewTheme.neteasePlayerCss : '',
-                  );
-                },
-                // 窗口态也必须允许媒体播放：B站 / 网易云的播放按钮是
-                // JS 调 play()，默认策略下 WebView 会判定「非用户手势」
-                // 而拒绝播放（全屏页之前能播正是因为设了这个）。
-                initialMediaPlaybackPolicy:
-                    AutoMediaPlaybackPolicy.always_allow,
-                allowsInlineMediaPlayback: true,
-                // 2.0.x 的 navigationDelegate 直接就是回调函数签名。
-                navigationDelegate: _onNavigation,
-              ),
+              child: _buildWebView(context),
             ),
           ],
         ),
@@ -2038,33 +2087,7 @@ class _EmbedPlayerPageState extends State<_EmbedPlayerPage> {
   @override
   Widget build(BuildContext context) {
     final dark = WebViewTheme.isDark(context);
-    final player = WebView(
-      // 网易云要带 Referer，`initialUrl` 加不了请求头，只能先开空白页。
-      initialUrl: _isMusic ? 'about:blank' : widget.src,
-      javascriptMode: JavascriptMode.unrestricted,
-      userAgent: _isMusic ? _desktopUserAgent : null,
-      initialMediaPlaybackPolicy: AutoMediaPlaybackPolicy.always_allow,
-      onWebViewCreated: (controller) {
-        _controller = controller;
-        if (_isMusic) {
-          controller.loadUrl(
-            widget.src,
-            headers: const {'Referer': 'https://music.163.com/'},
-          );
-        }
-        WebViewTuning.allowMixedContent(
-          backgroundColor: dark ? WebViewTheme.darkBackground : Colors.white,
-        );
-      },
-      onPageFinished: (_) {
-        if (!mounted) return;
-        WebViewTheme.paintDarkPage(
-          _controller,
-          dark: WebViewTheme.isDark(context),
-          extraCss: _isMusic ? WebViewTheme.neteasePlayerCss : '',
-        );
-      },
-    );
+    final player = WebViewWidget(controller: _ensureController(context, dark));
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -2830,6 +2853,35 @@ class _LinkBrowserPage extends StatefulWidget {
 }
 
 class _LinkBrowserPageState extends State<_LinkBrowserPage> {
+  WebViewController? _webCtrl;
+
+  /// webview_flutter 4.x：进度、底色、JS 开关都挂在 controller 上。
+  WebViewController _ensureController(BuildContext context) {
+    final existing = _webCtrl;
+    if (existing != null) return existing;
+
+    final controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onProgress: (progress) {
+            if (progress >= 100 && _loading) {
+              setState(() => _loading = false);
+            }
+          },
+          onPageFinished: (_) {
+            if (_loading) setState(() => _loading = false);
+          },
+        ),
+      )
+      ..loadRequest(Uri.parse(widget.url));
+
+    // 只改 WebView 自身的底色消白闪，不硬改外站正文配色（容易黑底黑字）。
+    WebViewTheme.applyBackground(context);
+    _webCtrl = controller;
+    return controller;
+  }
+
   bool _loading = true;
 
   @override
@@ -2861,20 +2913,7 @@ class _LinkBrowserPageState extends State<_LinkBrowserPage> {
               )
             : null,
       ),
-      body: WebView(
-        initialUrl: widget.url,
-        javascriptMode: JavascriptMode.unrestricted,
-        // 只改 WebView 自身的底色消白闪，不硬改外站正文配色（容易黑底黑字）。
-        onWebViewCreated: (_) => WebViewTheme.applyBackground(context),
-        onProgress: (progress) {
-          if (progress >= 100 && _loading) {
-            setState(() => _loading = false);
-          }
-        },
-        onPageFinished: (_) {
-          if (_loading) setState(() => _loading = false);
-        },
-      ),
+      body: WebViewWidget(controller: _ensureController(context)),
     );
   }
 }

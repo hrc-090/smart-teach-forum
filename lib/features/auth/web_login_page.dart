@@ -41,13 +41,39 @@ class _WebLoginPageState extends State<WebLoginPage> {
   /// 避免网络抽风时无限刷新。
   bool _darkReloadTried = false;
 
-  void _onWebViewCreated(WebViewController controller) {
+  /// webview_flutter 4.x：控件用 WebViewWidget(controller:)，
+  /// 所有回调改挂到 controller 的 NavigationDelegate 上。
+  WebViewController _ensureController(BuildContext context) {
+    final existing = _controller;
+    if (existing != null) return existing;
+
+    final controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          // 页面未必一创建就落到 Casdoor 域名，跳转时再补一次主题。
+          onPageStarted: (url) {
+            if (!url.startsWith('https://auth.smart-teach.cn/')) return;
+            _writeTheme(controller, dark: WebViewTheme.isDark(context));
+          },
+          onPageFinished: _onPageFinished,
+          onProgress: (progress) {
+            if (mounted) setState(() => _loading = progress < 100);
+          },
+          onWebResourceError: (error) {
+            if (mounted) setState(() => _loading = false);
+          },
+        ),
+      )
+      ..loadRequest(Uri.parse(AppConfig.loginPath));
+
     _controller = controller;
     _dark = WebViewTheme.isDark(context);
     // WebView 原生默认白底，页面还没画出来时先闪白；先按 App 主题刷掉。
     WebViewTheme.applyBackground(context);
     // 尽量在 Casdoor 的 React 启动前把主题写进 localStorage。
     _writeTheme(controller, dark: _dark);
+    return controller;
   }
 
   /// Casdoor 的主题算法存在 localStorage.themeAlgorithm（JSON 数组）。
@@ -310,29 +336,7 @@ class _WebLoginPageState extends State<WebLoginPage> {
       ),
       body: Stack(
         children: [
-          WebView(
-            initialUrl: AppConfig.loginPath,
-            javascriptMode: JavascriptMode.unrestricted,
-            onWebViewCreated: _onWebViewCreated,
-            // onWebViewCreated 时页面未必已经落到 Casdoor 域名，这里再补一次。
-            onPageStarted: (url) {
-              if (!url.startsWith('https://auth.smart-teach.cn/')) return;
-              final controller = _controller;
-              if (controller != null) {
-                _writeTheme(
-                  controller,
-                  dark: WebViewTheme.isDark(context),
-                );
-              }
-            },
-            onPageFinished: _onPageFinished,
-            onProgress: (progress) {
-              if (mounted) setState(() => _loading = progress < 100);
-            },
-            onWebResourceError: (error) {
-              if (mounted) setState(() => _loading = false);
-            },
-          ),
+          WebViewWidget(controller: _ensureController(context)),
           if (_loading)
             const Align(
               alignment: Alignment.topCenter,
