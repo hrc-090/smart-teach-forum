@@ -76,6 +76,11 @@ dependencies:
   intl: ^0.20.3
   # 从相册选择图片（发帖/回帖上传）
   image_picker: ^1.1.2
+  # image_picker 会传递引入 flutter_plugin_android_lifecycle，旧 lock 里
+  # 卡在 2.0.14，那个版本还写着 PluginRegistry.Registrar —— 该类在
+  # Flutter 3.29 起已彻底移除，编译报 cannot find symbol。
+  # 显式声明下限，避免被旧 lock 拖住。
+  flutter_plugin_android_lifecycle: ^2.0.20
   # 图片压缩（确保上传不超过论坛大小限制）
   image: ^4.2.0
   # 内置浏览器 SSO 登录
