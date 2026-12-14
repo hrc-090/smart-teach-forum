@@ -11,7 +11,7 @@ on:
   push:
     # fix/** 也触发：功能分支没法用 workflow_dispatch（按钮只在默认分支
     # 上显示），推上去直接构建，方便在真机上验证。
-    branches: [master, release, 'fix/**']
+    branches: [master, release, 'fix/**', 'upgrade/**']
     tags: ['v*']
 
 jobs:
