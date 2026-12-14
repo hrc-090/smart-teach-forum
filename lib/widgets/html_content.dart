@@ -425,6 +425,21 @@ class _HtmlContentState extends State<HtmlContent> {
               color: scheme.onSurface.withOpacity(0.6),
               fontStyle: FontStyle.italic,
             ),
+            // 删除线：flutter_html 给 <del> 只设 textDecoration，没给颜色，
+            // TextDecoration 就退回默认黑，深色主题下是一条黑线压在深底上，
+            // 几乎看不见。这里把线的颜色绑到正文前景色。
+            'del': Style(
+              textDecoration: TextDecoration.lineThrough,
+              textDecorationColor: scheme.onSurface.withOpacity(0.75),
+            ),
+            's': Style(
+              textDecoration: TextDecoration.lineThrough,
+              textDecorationColor: scheme.onSurface.withOpacity(0.75),
+            ),
+            'strike': Style(
+              textDecoration: TextDecoration.lineThrough,
+              textDecorationColor: scheme.onSurface.withOpacity(0.75),
+            ),
             'h1': Style(fontSize: FontSize(22), fontWeight: FontWeight.bold),
             'h2': Style(fontSize: FontSize(20), fontWeight: FontWeight.bold),
             'h3': Style(fontSize: FontSize(18), fontWeight: FontWeight.bold),
