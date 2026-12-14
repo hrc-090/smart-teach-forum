@@ -210,23 +210,23 @@ class _CheckinSheetState extends State<CheckinSheet> {
             style: ButtonStyle(
               // 主色实心填充 + 对比文字，胶囊轮廓才清楚；默认的浅灰填充
               // 在浅色主题下和白色弹窗几乎糊在一起。
-              backgroundColor: MaterialStateProperty.resolveWith<Color>((states) {
-                if (states.contains(MaterialState.disabled)) {
+              backgroundColor: WidgetStateProperty.resolveWith<Color>((states) {
+                if (states.contains(WidgetState.disabled)) {
                   return scheme.onSurface.withOpacity(0.12);
                 }
                 return scheme.primary;
               }),
-              foregroundColor: MaterialStateProperty.resolveWith<Color>((states) {
-                if (states.contains(MaterialState.disabled)) {
+              foregroundColor: WidgetStateProperty.resolveWith<Color>((states) {
+                if (states.contains(WidgetState.disabled)) {
                   return scheme.onSurface.withOpacity(0.55);
                 }
                 return scheme.onPrimary;
               }),
-              elevation: MaterialStateProperty.all(0),
-              padding: MaterialStateProperty.all(
+              elevation: WidgetStateProperty.all(0),
+              padding: WidgetStateProperty.all(
                 const EdgeInsets.symmetric(vertical: 14),
               ),
-              shape: MaterialStateProperty.all(const StadiumBorder()),
+              shape: WidgetStateProperty.all(const StadiumBorder()),
             ),
           ),
         ),
