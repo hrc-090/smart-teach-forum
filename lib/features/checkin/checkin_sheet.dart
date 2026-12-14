@@ -208,7 +208,9 @@ class _CheckinSheetState extends State<CheckinSheet> {
           child: ElevatedButton.icon(
             onPressed: (canCheckin && !_checking) ? _onCheckIn : null,
             icon: _checking
-                ? const SizedBox(
+                // 这里不能用 const：内部的 valueColor 引用了运行时取到的
+                // scheme.onPrimary，常量表达式里不允许出现非编译期值。
+                ? SizedBox(
                     width: 16,
                     height: 16,
                     // 按钮底是主色实心，转圈用默认色会糊在底色里。
