@@ -42,6 +42,7 @@ class AppConfig {
   static const String kThemePreset = 'theme_preset';
   static const String kDynamicColor = 'dynamic_color';
   static const String kPageTransition = 'page_transition';
+  static const String kPredictiveBack = 'predictive_back';
   static const String kHaptics = 'haptics_enabled';
   static const String kHapticsLevel = 'haptics_level';
   static const String kRecentSearches = 'recent_searches';

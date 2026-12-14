@@ -4,10 +4,13 @@
    <!-- Android 9 及以下保存图片到相册需要存储写入权限；Android 10+ 走 MediaStore 无需权限 -->
    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
 
-   <application
+    <!-- enableOnBackInvokedCallback 打开系统级预测性返回；
+         关掉时 Flutter 会退回普通返回手势，不会崩。 -->
+    <application
         android:label="智教联盟论坛"
         android:name=".MultiDexApp"
         android:icon="@mipmap/ic_launcher"
+        android:enableOnBackInvokedCallback="true"
         android:usesCleartextTraffic="true">
         <!-- 网易云 / B站 的媒体直链走 http，Android 9+ 默认拦截明文请求，
              表现为「播放器能加载但一直没有声音」。 -->

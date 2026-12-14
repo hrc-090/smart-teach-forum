@@ -77,7 +77,10 @@ class SmartTeachApp extends StatelessWidget {
       brightness: brightness,
       colorScheme: scheme,
       scaffoldBackgroundColor: surface,
-      pageTransitionsTheme: _transitions(settings.pageTransition),
+      pageTransitionsTheme: _transitions(
+        settings.pageTransition,
+        predictiveBack: settings.predictiveBack,
+      ),
       tabBarTheme: TabBarThemeData(
         // 选中标签与指示条都用主题色，换预设/取色时一起变。
         labelColor: scheme.primary,
@@ -145,7 +148,10 @@ class SmartTeachApp extends StatelessWidget {
         : Colors.black;
   }
 
-  PageTransitionsTheme _transitions(PageTransitionType type) {
+  PageTransitionsTheme _transitions(
+    PageTransitionType type, {
+    bool predictiveBack = false,
+  }) {
     PageTransitionsBuilder builder;
     switch (type) {
       case PageTransitionType.fadeUpwards:
@@ -167,6 +173,22 @@ class SmartTeachApp extends StatelessWidget {
         builder = const _FadePageTransitionsBuilder();
         break;
     }
+
+    // 预测性返回：Android 14+ 从屏幕边缘侧滑时，当前页面会跟着手指
+    // 缩放并露出下层页面，松手才真正返回。Flutter 在旧系统上会自动
+    // 退回普通返回手势，不需要额外的版本判断。
+    //
+    // 只给 Android 挂这个 builder：其它平台没有这套手势，挂上去只会
+    // 白白覆盖掉各自的原生转场。
+    if (predictiveBack) {
+      return PageTransitionsTheme(builders: {
+        for (final platform in TargetPlatform.values)
+          platform: platform == TargetPlatform.android
+              ? const PredictiveBackPageTransitionsBuilder()
+              : builder,
+      });
+    }
+
     return PageTransitionsTheme(builders: {
       for (final platform in TargetPlatform.values) platform: builder,
     });

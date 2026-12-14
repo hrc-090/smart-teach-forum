@@ -190,6 +190,7 @@ class SettingsState extends ChangeNotifier {
   bool _dynamicColor = true;
   bool _toolbarLabels = true;
   PageTransitionType _pageTransition = PageTransitionType.fadeUpwards;
+  bool _predictiveBack = true;
   bool _haptics = true;
   HapticsLevel _hapticsLevel = HapticsLevel.medium;
   bool _autoCheckUpdate = true;
@@ -210,6 +211,10 @@ class SettingsState extends ChangeNotifier {
   /// 工具栏图标下方是否显示功能名（标题、粗体…）。
   bool get toolbarLabels => _toolbarLabels;
   PageTransitionType get pageTransition => _pageTransition;
+
+  /// 预测性返回：Android 14+ 侧滑时页面跟着手指走，提前露出下层。
+  /// 旧系统上 Flutter 会自动退回原转场，不影响使用。
+  bool get predictiveBack => _predictiveBack;
   bool get hapticsEnabled => _haptics;
   HapticsLevel get hapticsLevel => _hapticsLevel;
   bool get autoCheckUpdate => _autoCheckUpdate;
@@ -237,6 +242,7 @@ class SettingsState extends ChangeNotifier {
       (e) => e.name == pt,
       orElse: () => PageTransitionType.slide,
     );
+    _predictiveBack = prefs.getBool(AppConfig.kPredictiveBack) ?? true;
     _haptics = prefs.getBool(AppConfig.kHaptics) ?? true;
     final hapticsLevel = prefs.getString(AppConfig.kHapticsLevel);
     _hapticsLevel = HapticsLevel.values.firstWhere(
@@ -298,6 +304,13 @@ class SettingsState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(AppConfig.kPageTransition, type.name);
+  }
+
+  Future<void> setPredictiveBack(bool value) async {
+    _predictiveBack = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConfig.kPredictiveBack, value);
   }
 
   Future<void> setHaptics(bool value) async {
