@@ -51,12 +51,17 @@ dependencies:
   flutter_cache_manager: ^3.4.1
   # 缓存目录大小检查
   path_provider: ^2.1.4
-  # 帖子正文 HTML 渲染。注意：html_content.dart 深度使用了它的
-  # API（CustomRender / RenderContext / Style），不能简单删掉依赖。
+  # 帖子正文 HTML 渲染。html_content.dart 依赖它的 HtmlExtension /
+  # Style / ExtensionContext，不能简单删掉依赖。
   flutter_html: ^3.0.0
   # 直接解析 dom 节点（正文按块切分、链接识别都靠它），
   # 显式声明，不依赖 flutter_html 的传递依赖。
-  html: ^0.15.4
+  # flutter_html 3.0.0 内部 import 了 html 包的私有文件
+  # package:html/src/query_selector.dart 里的 matches()，而该方法在
+  # html 0.15.7 被移除，会导致 AOT 编译报 Method not found。
+  # 这里锁死在 0.15.6（最后一个保留 matches 的版本），
+  # 等上游 flutter_html 修好再放开。
+  html: 0.15.6
   # 回复实时预览：本地把 Markdown 转成 HTML。
   markdown: ^7.2.0
   # 状态管理
