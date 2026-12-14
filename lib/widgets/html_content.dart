@@ -5,8 +5,6 @@ import 'package:flutter/material.dart';
 import 'tag_mention_chip.dart';
 import 'package:flutter/services.dart';
 // flutter_html 也导出了同名导航类型，这里隐藏掉，统一用 WebView 的版本。
-import 'package:flutter_html/flutter_html.dart'
-    hide NavigationDecision, NavigationDelegate, NavigationRequest;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -2406,7 +2404,7 @@ class _GithubRepoCardState extends State<_GithubRepoCard> {
             width: widget.width,
             padding: const EdgeInsets.fromLTRB(11, 10, 8, 10),
             decoration: BoxDecoration(
-              color: scheme.surfaceVariant.withOpacity(0.55),
+              color: scheme.surfaceContainerHighest.withOpacity(0.55),
               borderRadius: BorderRadius.circular(11),
             ),
             child: Row(
@@ -2682,7 +2680,7 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
             width: widget.width,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              color: scheme.surfaceVariant.withOpacity(0.55),
+              color: scheme.surfaceContainerHighest.withOpacity(0.55),
               borderRadius: BorderRadius.circular(11),
             ),
             child: IntrinsicHeight(
@@ -2926,7 +2924,7 @@ class _CloudCard extends StatelessWidget {
         width: width,
         padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
         decoration: BoxDecoration(
-          color: scheme.surfaceVariant.withOpacity(0.55),
+          color: scheme.surfaceContainerHighest.withOpacity(0.55),
           borderRadius: BorderRadius.circular(11),
         ),
         child: Row(

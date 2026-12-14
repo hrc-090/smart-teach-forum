@@ -281,7 +281,7 @@ class _ComposeDiscussionPageState extends State<ComposeDiscussionPage> {
                         SizedBox(
                           width: 168,
                           child: Container(
-                            color: scheme.surfaceVariant.withOpacity(0.35),
+                            color: scheme.surfaceContainerHighest.withOpacity(0.35),
                             child: ListView(
                               padding: const EdgeInsets.symmetric(vertical: 6),
                               children: [

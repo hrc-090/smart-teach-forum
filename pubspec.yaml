@@ -18,7 +18,11 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 version: 1.13.9+47
 
 environment:
-  sdk: ">=2.17.0 <3.0.0"
+  # Flutter 3.47.9 自带 Dart 3.13.7。升到 Dart 3 是为了能用
+  # 只支持 Dart 3 的液态玻璃底栏库（原先卡在 Dart 2.18，
+  # 所有玻璃效果库都装不上）。
+  sdk: ">=3.13.0 <4.0.0"
+  flutter: ">=3.47.0"
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
@@ -38,36 +42,36 @@ dependencies:
   cupertino_icons: ^1.0.2
 
   # 网络请求
-  http: ^0.13.5
+  http: ^1.2.0
   # 上传时的 MIME 类型（http 的传递依赖，显式声明）
   http_parser: ^4.0.2
   # 本地存储（登录态、最近搜索、主题偏好）
-  shared_preferences: ^2.0.15
+  shared_preferences: ^2.3.0
   # 图片缓存
-  cached_network_image: 3.2.1
-  flutter_cache_manager: ^3.3.1
+  cached_network_image: ^3.4.1
+  flutter_cache_manager: ^3.4.1
   # 缓存目录大小检查
-  path_provider: ^2.0.15
-  # 帖子正文 HTML 渲染
-  flutter_html: ^2.2.1
-  # 回复实时预览：本地把 Markdown 转成 HTML（6.0.1 是最后一个支持 Dart 2.17 的版本）
-  markdown: 6.0.1
+  path_provider: ^2.1.4
+  # 回复实时预览：本地把 Markdown 转成 HTML。
+  # 正文渲染不依赖 flutter_html，正文是自己按块解析 dom 的
+  # （见 widgets/html_content.dart），所以那个依赖已移除。
+  markdown: ^7.2.0
   # 状态管理
-  provider: ^6.0.3
+  provider: ^6.1.2
   # 打开外部链接（复制链接/浏览器打开）
-  url_launcher: ^6.1.6
+  url_launcher: ^6.3.0
   # 图片全屏预览
-  photo_view: ^0.14.0
+  photo_view: ^0.15.0
   # 日期格式化
-  intl: ^0.17.0
+  intl: ^0.19.0
   # 从相册选择图片（发帖/回帖上传）
-  image_picker: 0.8.5+3
+  image_picker: ^1.1.2
   # 图片压缩（确保上传不超过论坛大小限制）
-  image: 3.1.3
-  # 内置浏览器 SSO 登录（2.0.4 与 flutter_html 2.2.1 兼容）
-  webview_flutter: 2.0.4
+  image: ^4.2.0
+  # 内置浏览器 SSO 登录
+  webview_flutter: ^4.8.0
   # Android 12+ 动态取色
-  dynamic_color: 1.0.0
+  dynamic_color: ^1.7.0
 
 dev_dependencies:
   flutter_test:

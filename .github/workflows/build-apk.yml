@@ -28,7 +28,7 @@ jobs:
       - name: 安装 Flutter 3.0.5
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.0.5
+          flutter-version: 3.47.9
           channel: stable
           cache: true
 
@@ -36,7 +36,9 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '11'
+          # Flutter 3.4x 起 Android 构建链要求 Java 17，
+          # Java 11 编不了新版 AGP 和插件。
+          java-version: '17'
 
       - name: 缓存 Gradle
         uses: actions/cache@v4

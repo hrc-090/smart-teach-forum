@@ -208,7 +208,7 @@ class _EditHistoryPageState extends State<EditHistoryPage> {
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: scheme.surfaceVariant.withOpacity(0.5),
+        color: scheme.surfaceContainerHighest.withOpacity(0.5),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -452,7 +452,7 @@ class RevisionPreviewPage extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: scheme.surfaceVariant.withOpacity(0.45),
+              color: scheme.surfaceContainerHighest.withOpacity(0.45),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Row(
