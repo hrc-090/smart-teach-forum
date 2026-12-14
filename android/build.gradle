@@ -1,22 +1,14 @@
-buildscript {
-    ext.kotlin_version = '1.6.10'
-    repositories {
-        maven { url 'https://maven.aliyun.com/repository/google' }
-        maven { url 'https://maven.aliyun.com/repository/central' }
-        maven { url 'https://maven.aliyun.com/repository/public' }
-    }
-
-    dependencies {
-        classpath 'com.android.tools.build:gradle:7.1.2'
-        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
-    }
-}
+// AGP 与 Kotlin 的版本改由 settings.gradle 的 plugins block 统一管理，
+// 这里不再用 buildscript classpath 声明（新版 Flutter 模板的写法）。
 
 allprojects {
     repositories {
+        // 国内镜像放前面，GitHub / Google 在部分网络下不通。
         maven { url 'https://maven.aliyun.com/repository/google' }
         maven { url 'https://maven.aliyun.com/repository/central' }
         maven { url 'https://maven.aliyun.com/repository/public' }
+        google()
+        mavenCentral()
     }
 }
 
@@ -27,14 +19,14 @@ subprojects {
 subprojects {
     project.evaluationDependsOn(':app')
 
-    // 部分插件（如 video_player_android）在 JDK 17 下以 source/target 8 编译，
-    // 会产生 "source value 8 is obsolete" 警告，且其自身开启了 -Werror。
-    // 这里统一关闭 options 类警告，避免环境差异导致构建失败。
+    // 部分插件在 JDK 17 下以 source/target 8 编译，会产生
+    // "source value 8 is obsolete" 警告，且自身可能开了 -Werror。
+    // 统一关掉 options 类警告，避免环境差异导致构建失败。
     tasks.withType(JavaCompile).configureEach {
         options.compilerArgs.addAll(['-Xlint:-options'])
     }
 }
 
-task clean(type: Delete) {
+tasks.register("clean", Delete) {
     delete rootProject.buildDir
 }
