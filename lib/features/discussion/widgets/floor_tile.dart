@@ -388,7 +388,7 @@ class PostTile extends StatelessWidget {
       icon: Icon(icon, size: 16, color: selected ? color : null),
       label: Text(label),
       style: TextButton.styleFrom(
-        primary: selected ? color : scheme.onSurfaceVariant,
+        foregroundColor: selected ? color : scheme.onSurfaceVariant,
         visualDensity: VisualDensity.compact,
         padding: const EdgeInsets.symmetric(horizontal: 8),
       ),
@@ -424,7 +424,7 @@ class PostTile extends StatelessWidget {
       ),
       label: Text(hasAny ? preview : '表情'),
       style: TextButton.styleFrom(
-        primary: (ownReacted || hasAny) ? scheme.primary : scheme.onSurfaceVariant,
+        foregroundColor: (ownReacted || hasAny) ? scheme.primary : scheme.onSurfaceVariant,
         visualDensity: VisualDensity.compact,
         padding: const EdgeInsets.symmetric(horizontal: 8),
       ),

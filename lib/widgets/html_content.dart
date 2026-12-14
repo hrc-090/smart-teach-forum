@@ -1,4 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter_html/flutter_html.dart'
+    hide NavigationDecision, NavigationDelegate, NavigationRequest;
 import 'package:html/dom.dart' as dom;
 import 'package:flutter/material.dart';
 

@@ -604,7 +604,7 @@ class _UserPageState extends State<UserPage>
           ? OutlinedButton(
               onPressed: _followBusy ? null : _pickFollowLevel,
               style: OutlinedButton.styleFrom(
-                primary: scheme.onSurfaceVariant,
+                foregroundColor: scheme.onSurfaceVariant,
                 side: BorderSide(color: scheme.outline.withOpacity(0.45)),
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 minimumSize: Size.zero,
@@ -615,7 +615,7 @@ class _UserPageState extends State<UserPage>
           : ElevatedButton(
               onPressed: _followBusy ? null : _pickFollowLevel,
               style: ElevatedButton.styleFrom(
-                primary: scheme.primary,
+                foregroundColor: scheme.primary,
                 onPrimary: scheme.onPrimary,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 minimumSize: Size.zero,

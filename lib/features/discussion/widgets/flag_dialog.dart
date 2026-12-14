@@ -86,7 +86,7 @@ class _FlagDialogState extends State<FlagDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          style: TextButton.styleFrom(primary: scheme.onSurfaceVariant),
+          style: TextButton.styleFrom(foregroundColor: scheme.onSurfaceVariant),
           child: const Text('取消'),
         ),
         ElevatedButton(
@@ -100,7 +100,7 @@ class _FlagDialogState extends State<FlagDialog> {
           // 主色字」），只换背景成 primary 会让文字和背景同色、整颗按钮糊成
           // 一片。这里显式把前景绑到 onPrimary。
           style: ElevatedButton.styleFrom(
-            primary: scheme.primary,
+            foregroundColor: scheme.primary,
             onPrimary: scheme.onPrimary,
           ),
           child: const Text('提交举报'),

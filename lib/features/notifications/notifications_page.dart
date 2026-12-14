@@ -193,7 +193,7 @@ class _NotificationsPageState extends State<NotificationsPage>
               child: TextButton(
                 onPressed: _markAllRead,
                 style: TextButton.styleFrom(
-                  primary: Theme.of(context).colorScheme.primary,
+                  foregroundColor: Theme.of(context).colorScheme.primary,
                 ),
                 child: const Text('全部已读'),
               ),

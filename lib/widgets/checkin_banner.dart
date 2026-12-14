@@ -393,7 +393,7 @@ class _CheckinBannerState extends State<CheckinBanner> {
                   ),
                 ),
                 style: ElevatedButton.styleFrom(
-                  primary: onPrimary,
+                  foregroundColor: onPrimary,
                   onPrimary: scheme.primary,
                   elevation: 0,
                   padding: const EdgeInsets.symmetric(horizontal: 18),
