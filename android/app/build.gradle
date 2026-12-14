@@ -26,7 +26,8 @@ if (flutterVersionName == null) {
 android {
     // AGP 8 起 namespace 必须显式声明，不再从 AndroidManifest 的 package 推断。
     namespace "com.smartteach.smart_teach_client"
-    compileSdk 34
+    // webview_flutter_android 4.x 要求 compileSdk >= 36
+    compileSdk 36
 
     compileOptions {
         // AGP 8 编译链要求 Java 17，仍写 1.8 会报 unsupported source release。
@@ -46,7 +47,7 @@ android {
         applicationId "com.smartteach.smart_teach_client"
         // webview_flutter 4.x 最低要求 21，image_picker 1.x 要求 21。
         minSdkVersion 21
-        targetSdkVersion 34
+        targetSdkVersion 36
         versionCode flutterVersionCode.toInteger()
         versionName flutterVersionName
         multiDexEnabled true
