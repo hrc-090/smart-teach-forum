@@ -75,6 +75,8 @@ dependencies:
   image: ^4.2.0
   # 内置浏览器 SSO 登录
   webview_flutter: ^4.8.0
+  # 自动播放策略只在 Android 平台控制器上暴露，需要直接引用它。
+  webview_flutter_android: ^4.0.0
   # Android 12+ 动态取色
   dynamic_color: ^1.7.0
 
