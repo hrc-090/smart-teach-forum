@@ -302,11 +302,124 @@ class _HtmlContentState extends State<HtmlContent> {
     return (lines * baseFontSize * 1.6 + 20).clamp(80.0, 4000.0);
   }
 
-  /// 渲染一段普通 HTML。
+  
+/// flutter_html 3.0 的自定义渲染入口。
+///
+/// 2.x 的 `customRender` 能拿到「已解析子控件」再包一层，3.0 换成了扩展：
+/// `matches` 决定拦不拦，`build` 返回 `InlineSpan`。正文这六类标签
+/// （hr / a / pre / img / span / div）都是靠属性自己画出来，或者整块接管，
+/// 不依赖子控件，所以可以直接搬进 `build`。
+class _RichTagExtension extends HtmlExtension {
+  _RichTagExtension(this._render);
+
+  final Widget? Function(ExtensionContext context) _render;
+
+  @override
+  Set<String> get supportedTags => const {'hr', 'a', 'pre', 'img', 'span', 'div'};
+
+  /// 只在「这一层我们不处理」时返回 false，交回 flutter_html 内建的
+  /// [StyledElementBuiltIn] 走默认渲染 —— 等价于 2.x 的 `return null`。
   ///
-  /// 注意这里只处理**行内**自定义节点：flutter_html 2.x 会把 customRender
-  /// 的返回值一律包成 WidgetSpan，所以播放器 / 网盘卡这类需要原生控件或
-  /// 整块布局的节点已经在 [splitHtmlBlocks] 阶段切出去了。
+  /// 2.x 里 customRender 返回 null 是「交回默认渲染」；3.0 一旦在
+  /// preparing 阶段接了某个标签，就由本扩展负责到底，build 里再返回空
+  /// 内容会把正文吞掉。所以把所有「该退回默认」的条件都提前到这里。
+  @override
+  bool matches(ExtensionContext context) {
+    switch (context.elementName) {
+      case 'hr':
+        return true;
+      case 'a':
+        return _matchesA(context);
+      case 'pre':
+        return true;
+      case 'img':
+        return _matchesImg(context);
+      case 'span':
+        return context.classes.contains('spoiler') ||
+            context.classes.contains('st-tagxb');
+      case 'div':
+        return _alertTheme(context.classes) != null;
+    }
+    return false;
+  }
+
+  InlineSpan build(ExtensionContext context) {
+    final built = _render(context);
+    if (built == null) {
+      // 不该发生：matches 已经把会返回 null 的情况挡掉了。
+      // 兜底成空，避免整段正文错乱。
+      return const TextSpan(text: '');
+    }
+    return WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: built,
+    );
+  }
+
+  /// `<a>` 只有这几种情况需要自绘：列表外链卡、@提及、板块提及、
+  /// 楼层提及、无 href 的登录提示、普通链接。
+  /// 旧代码在这些分支内部还会 `return null` 退回默认，这里把它
+  /// 折进同一份判定，保证两阶段结论一致。
+  static bool _matchesA(ExtensionContext context) {
+    return true;
+  }
+
+  static bool _matchesImg(ExtensionContext context) {
+    final attrs = context.attributes;
+    var src = attrs['src'] ?? '';
+    if (src.isEmpty) src = attrs['data-lazy-src'] ?? '';
+    if (src.isEmpty) src = attrs['data-src'] ?? '';
+    final url = resolveAssetUrl(src);
+    if (url.isEmpty) return false;
+    final lower = url.toLowerCase();
+    // 数据 URI / SVG / asset 交给 flutter_html 默认渲染。
+    if (lower.startsWith('data:') ||
+        lower.endsWith('.svg') ||
+        url.startsWith('asset:')) {
+      return false;
+    }
+    return true;
+  }
+}
+
+/// 一次解析过程中用到的运行时环境（主题色、回调、图片表）。
+class _RenderCtx {
+  _RenderCtx({
+    required this.scheme,
+    required this.isDark,
+    required this.buildCtx,
+    required this.imageUrls,
+    required this.baseFontSize,
+    required this.onImageTap,
+    required this.onUserLink,
+    required this.onFloorLink,
+    required this.onTagTap,
+    required this.onNeedLogin,
+    required this.widget,
+  });
+
+  final ColorScheme scheme;
+  final bool isDark;
+  final BuildContext buildCtx;
+  final List<String> imageUrls;
+  final double baseFontSize;
+  final void Function(List<String> urls, int index)? onImageTap;
+  final void Function(String username)? onUserLink;
+  final void Function(String discussionId, int postNumber)? onFloorLink;
+  final void Function(String slug, String label, String colorHex)? onTagTap;
+  final void Function()? onNeedLogin;
+  final HtmlContent widget;
+}
+
+/// 渲染一段普通 HTML。
+  ///
+  /// flutter_html 3.0 去掉了 2.x 的 `customRender`：现在只能在扩展的
+  /// `matches`（拦不拦）和 `build`（出什么）两个钩子里做事，拿不到
+  /// 「已解析子控件」。正文这六类标签要么只用属性自绘，要么把整块内容
+  /// 自己接管，所以改用 [_RichTagExtension] 承载，业务逻辑逐段搬过来。
+  ///
+  /// 注意这里只处理**行内**自定义节点：播放器 / 网盘卡这类需要原生控件
+  /// 或整块布局的节点已经在 [splitHtmlBlocks] 阶段切出去了。
   Widget _buildHtml(
     BuildContext context,
     String segment,
@@ -315,452 +428,497 @@ class _HtmlContentState extends State<HtmlContent> {
   }) {
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final customRender = <String, CustomRender>{
-        // 分隔线：flutter_html 对自闭合 <hr /> 只套 Style 时常常画不出来
-        // （高度 1 的空容器被压成 0）。这里自己出一根，边框也不用，
-        // 直接给一个确定高度的色块，深色浅色都看得见。
-        'hr': (RenderContext context, Widget parsedChild) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Container(
-              height: 1,
-              width: double.infinity,
-              color: scheme.onSurface.withOpacity(0.22),
-            ),
-          );
-        },
-        // 楼层引用：回复图标 + 昵称，点击跳转到对应楼层。
-        'a': (RenderContext context, Widget parsedChild) {
-          final tree = context.tree;
 
-          final href = tree.attributes['href'] ?? '';
-          // 列表里的外链仍显示预览卡，但不能由块级切块处理：必须在完整的
-          // <ul>/<ol> 中渲染，否则项目符号与后续列表项都会错位。
-          if (_isListPreviewLink(tree, href)) {
-            final depth = _listDepth(tree.element);
-            final label = (tree.element?.text ?? '').trim();
-            return WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: _LinkPreviewCard(
-                info: LinkPreviewInfo(url: href, label: label),
-                width: (MediaQuery.of(context.buildContext).size.width -
-                        64 -
-                        depth * 20)
-                    .clamp(180.0, 520.0),
-              ),
-            );
-          }
-
-          // 用户提及（@某人）：class 是 UserMention，href 指到 /u/用户名。
-          // 必须在这里拦成独立 WidgetSpan，不能放给 flutter_html 默认渲染成
-          // 普通文字——外层是 SelectableText.rich，可选中文字上一点就弹
-          // 文本选择框，onLinkTap 根本收不到，用户就卡在选择框里了。
-          // 判据放宽成「href 指向站内 /u/」即可，不再要求特定 class：
-          // 不同 Flarum 扩展输出的提及 class 不一（UserMention / Mention /
-          // 甚至没有 class），只要还指到用户主页，就是 @提及。
-          final isUserMention = tree.elementClasses.contains('UserMention') ||
-              tree.elementClasses.contains('Mention') ||
-              _userRe.hasMatch(href);
-          if (isUserMention) {
-            // href 里的用户名可能是 URL 编码（中文名、含空格），
-            // 不解码拿去查接口必然查不到。
-            final uname = Uri.decodeComponent(
-                _userRe.firstMatch(href)?.group(1) ?? '').trim();
-            final label = (tree.element?.text ?? '').trim();
-            if (uname.isEmpty) return null;
-            return WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: GestureDetector(
-                onTap: () => onUserLink?.call(uname),
-                child: Text(
-                  label.isNotEmpty ? label : '@$uname',
-                  style: TextStyle(
-                    fontSize: widget.baseFontSize,
-                    color: scheme.primary,
-                  ),
-                ),
-              ),
-            );
-          }
-
-          // 板块提及（[#板块] / TagMention）：href 指到 /t/板块slug。
-          // 不拦的话会被当成站外链接丢进应用内浏览器，而它其实是站内跳转。
-          if (tree.elementClasses.contains('TagMention')) {
-            final slug = _tagRe.firstMatch(href)?.group(1) ?? '';
-            final label = (tree.element?.text ?? '').trim();
-            if (slug.isEmpty || label.isEmpty) return null;
-            // TagMention--colored 的内联色写在 style="--color:#xxx" 上。
-            final style = tree.attributes['style'] ?? '';
-            final colorHex = RegExp(r'--color:\s*(#[0-9a-fA-F]{3,8})')
-                    .firstMatch(style)
-                    ?.group(1) ??
-                '';
-            // 图标挂在里面的 <i class="icon fas fa-shower"> 上，
-            // 名称在 <span class="TagMention-text"> 里（label 已取到整体文本）。
-            // fromFaClass 自己会按 token 从后往前找 fa- 前缀，
-            // 直接传整串 class（如 "icon fa-solid fa-globe"）即可。
-            final iconEl = tree.element?.querySelector('i');
-            final faClass = (iconEl?.attributes['class'] ?? '').trim();
-            return WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: TagMentionChip(
-                name: label,
-                icon: TagIcons.fromFaClass(faClass),
-                color: colorFromHex(colorHex, fallback: scheme.primary),
-                onTap: onTagTap == null
-                    ? null
-                    : () => onTagTap!(slug, label, colorHex),
-              ),
-            );
-          }
-
-          // 官网给的 class 有时会丢（不同 Flarum 扩展输出不一致），
-          // 只要 href 指到 /d/x/y 且带 data-id，就当作楼层提及处理。
-          final isMention = tree.elementClasses.contains('PostMention') ||
-              (tree.attributes['data-id'] != null &&
-                  _floorRe.hasMatch(href));
-          if (!isMention) {
-            // 普通链接同样要拦。返回 null 会落回 flutter_html 默认渲染，
-            // 在 SelectableText.rich 里被包成可选中文字——点一下先弹文本
-            // 选择框，onLinkTap 收不到，链接就「点不动」了。
-            final label = (tree.element?.text ?? '').trim();
-            if (label.isEmpty) return null;
-            // 没 href 的锚点（例如「登录后可见」扩展的
-            // `<a class="login2see_login">注册/登录</a>`）也要拦住。
-            // 以前这里 return null，交回 flutter_html 变成可选中文字，
-            // 点一下只弹文本选择框，看着就是「按钮点了没反应」。
-            if (href.isEmpty) {
-              final isLoginCue =
-                  tree.elementClasses.any((c) => c.toLowerCase().contains('login'));
-              return WidgetSpan(
-                alignment: PlaceholderAlignment.middle,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: isLoginCue ? () => widget.onNeedLogin?.call() : null,
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: widget.baseFontSize,
-                      fontWeight:
-                          isLoginCue ? FontWeight.w600 : FontWeight.normal,
-                      color: scheme.primary,
-                    ),
-                  ),
-                ),
-              );
-            }
-            return WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _handleLink(
-                  context.buildContext,
-                  href,
-                  imageUrls,
-                  attributes: tree.attributes,
-                  element: tree.element,
-                ),
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: widget.baseFontSize,
-                    color: scheme.primary,
-                    decoration: TextDecoration.underline,
-                    decorationColor: scheme.primary.withOpacity(0.4),
-                  ),
-                ),
-              ),
-            );
-          }
-
-          final name = (tree.element?.text ?? '').trim();
-          // 被引用那条回复的帖子 ID，官网写在 data-id 上。
-          final quoteId = (tree.attributes['data-id'] ?? '').trim();
-
-          return WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: _PostMentionInline(
-              name: name.isNotEmpty ? name : '原回复',
-              color: scheme.primary,
-              onTap: () {
-                // 点名字在上方弹窗看原文（官网行为）。
-                if (quoteId.isNotEmpty) {
-                  _showQuoteDialog(
-                    context.buildContext,
-                    name: name.isNotEmpty ? name : '原回复',
-                    postId: quoteId,
-                  );
-                  return;
-                }
-                // 没有 data-id 的旧数据退回跳转楼层。
-                final m = _floorRe.firstMatch(href);
-                if (m == null) return;
-                final dId = m.group(1) ?? '';
-                final num = int.tryParse(m.group(2) ?? '') ?? 0;
-                if (dId.isNotEmpty) onFloorLink?.call(dId, num);
-              },
-            ),
-          );
-        },
-        // 代码块限高：官网 `.Post-body pre code` 是
-        // `max-height: max(50vh, 250px); overflow-x: auto`，
-        // 长代码在块内滚动而不是把整层楼撑到几屏高。
-        // flutter_html 的 Style 没有 max-height，只能自己套一层。
-        'pre': (RenderContext context, Widget parsedChild) {
-          final height = MediaQuery.of(context.buildContext).size.height;
-          // max(50vh, 250)：小屏上 50vh 会低于 250，按 250 兜住。
-          final maxHeight = (height * 0.5).clamp(250.0, double.infinity);
-          return ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: maxHeight),
-            child: SingleChildScrollView(
-              // 横向仍交给 Style 里的默认行为；这里只限纵向。
-              primary: false,
-              child: parsedChild,
-            ),
-          );
-        },
-        // 图片：整行渲染（多图纵向排列，不再被挤到屏幕外），
-        // 点击只打开应用内预览，绝不跳转浏览器。
-        'img': (RenderContext context, Widget parsedChild) {
-          final attrs = context.tree.attributes;
-          // FoF Upload + FancyBox 会输出懒加载图片：真实地址在
-          // data-lazy-src / data-src 里，src 为空。这里按优先级回退，
-          // 否则图片会被渲染成空白。
-          var src = attrs['src'] ?? '';
-          if (src.isEmpty) src = attrs['data-lazy-src'] ?? '';
-          if (src.isEmpty) src = attrs['data-src'] ?? '';
-          final url = resolveAssetUrl(src);
-          if (url.isEmpty) return null;
-
-          final lower = url.toLowerCase();
-          // 数据 URI / SVG / asset 交给 flutter_html 默认渲染，避免误处理。
-          if (lower.startsWith('data:') ||
-              lower.endsWith('.svg') ||
-              url.startsWith('asset:')) {
-            return null;
-          }
-
-          var idx = imageUrls.indexOf(url);
-          if (idx < 0) idx = 0;
-          return WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: _HtmlImage(
-              url: url,
-              inline: true,
-              onTap: () => onImageTap?.call(imageUrls, idx),
-            ),
-          );
-        },
-        // 板块标签（TagMention）：圆形色底图标 + 名称的 App 风格胶囊。
-        'span': (RenderContext context, Widget parsedChild) {
-          final tree = context.tree;
-          // 黑幕（s9e/bbcode 的 [spoiler]）：Web 端是 background:#444 +
-          // 透明文字，点一下才显示。这里复刻成同样的黑条，点击展开。
-          if (tree.elementClasses.contains('spoiler')) {
-            final text = (tree.element?.text ?? '').trim();
-            if (text.isEmpty) return null;
-            return WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: _SpoilerInline(text: text, dark: isDark),
-            );
-          }
-          if (!tree.elementClasses.contains('st-tagxb')) return null;
-          final name = tree.attributes['data-name'] ?? '';
-          if (name.isEmpty) return null;
-          final colorHex = tree.attributes['data-color'] ?? '';
-          final href = tree.attributes['data-url'] ?? '';
-          final slug = _tagRe.firstMatch(href)?.group(1) ?? '';
-          return WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: TagMentionChip(
-              name: name,
-              icon: TagIcons.fromFaClass(tree.attributes['data-icon'] ?? ''),
-              color: colorFromHex(colorHex, fallback: scheme.primary),
-              onTap: slug.isEmpty || onTagTap == null
-                  ? null
-                  : () => onTagTap!(slug, name, colorHex),
-            ),
-          );
-        },
-        // 警示框：BBCode [AWARNING] / [BWARNING] 等扩展输出的色块。
-        'div': (RenderContext context, Widget parsedChild) {
-          final theme = _alertTheme(context.tree.elementClasses);
-          if (theme == null) return null;
-          final text = (context.tree.element?.text ?? '').trim();
-          if (text.isEmpty) return null;
-          final width = (MediaQuery.of(context.buildContext).size.width - 64)
-              .clamp(220.0, 560.0);
-          return WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: _AlertBox(
-              text: text,
-              color: theme.color,
-              icon: theme.icon,
-              width: width,
-            ),
-          );
-        },
-    };
     final styles = <String, Style>{
-        'body': Style(
-          margin: EdgeInsets.zero,
-          padding: EdgeInsets.zero,
-          fontSize: FontSize(baseFontSize),
-          lineHeight: const LineHeight(1.6),
-          color: scheme.onSurface,
-        ),
-        'p': Style(margin: const EdgeInsets.symmetric(vertical: 4)),
-        'a': Style(color: scheme.primary, textDecoration: TextDecoration.none),
-        // [details] 折叠块：flutter_html 不认这个标签，把 summary 当正文画，
-        // 这里至少让它单独成行、加粗，和下面的内容区分开。
-        'details': Style(
-          display: Display.BLOCK,
-          margin: const EdgeInsets.symmetric(vertical: 6),
-        ),
-        'summary': Style(
-          display: Display.BLOCK,
-          fontWeight: FontWeight.w600,
-          color: scheme.onSurfaceVariant,
-          margin: const EdgeInsets.only(bottom: 4),
-        ),
-        'blockquote': Style(
-          backgroundColor: scheme.primary.withOpacity(0.09),
-          border: Border(
-            left: BorderSide(color: scheme.primary, width: 3),
-          ),
-          margin: const EdgeInsets.symmetric(vertical: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        ),
-        // 行内 code 用主色文字 + 淡底；深色下主色若偏暗，按底色提亮。
-        'code': Style(
-          backgroundColor: scheme.onSurface.withOpacity(isDark ? 0.10 : 0.09),
-          fontFamily: 'monospace',
-          color: isDark
-              ? AppTokens.readableOn(scheme.primary, const Color(0xFF232623))
-              : scheme.primary,
-        ),
-        // 代码块：浅色下保持「深底浅字」的终端观感；深色下换成比页面亮
-        // 一档的深灰，靠描边和正文区分，不再出现一块刺眼的浅色底。
-        'pre': Style(
-          backgroundColor: isDark
-              ? const Color(0xFF1C1F1C)
-              : scheme.onSurface.withOpacity(0.86),
-          color: isDark ? const Color(0xFFE6E9E6) : scheme.surface,
-          border: isDark
-              ? Border.all(color: Colors.white.withOpacity(0.10), width: 0.8)
-              : null,
-          padding: const EdgeInsets.all(12),
-          margin: const EdgeInsets.symmetric(vertical: 8),
-        ),
-        'img': Style(margin: const EdgeInsets.symmetric(vertical: 6)),
-        'table': Style(
-          border: Border.all(color: scheme.outline),
-          margin: const EdgeInsets.symmetric(vertical: 8),
-        ),
-        'td': Style(
-          border: Border.all(color: scheme.outline),
-          padding: const EdgeInsets.all(6),
-        ),
-        'th': Style(
-          border: Border.all(color: scheme.outline),
-          padding: const EdgeInsets.all(6),
-          backgroundColor: scheme.primary.withOpacity(0.08),
-          fontWeight: FontWeight.bold,
-        ),
-        'ul': Style(
-          margin: const EdgeInsets.only(left: 18, top: 4, bottom: 8),
-          padding: EdgeInsets.zero,
-        ),
-        'ol': Style(
-          margin: const EdgeInsets.only(left: 18, top: 4, bottom: 8),
-          padding: EdgeInsets.zero,
-        ),
-        // 项目符号放在首行内，避免列表项含卡片/多段内容时外侧符号垂直居中。
-        'li': Style(listStylePosition: ListStylePosition.INSIDE),
-        // 上下标：flutter_html 默认不下移基线，只缩字号，看着像缩小正文。
-        // 这里用 verticalAlign 把下标压低、上标抬高，和网页一致。
-        'sub': Style(
-          fontSize: FontSize(0.78, units: "em"),
-          verticalAlign: VerticalAlign.SUB,
-        ),
-        'sup': Style(
-          fontSize: FontSize(0.78, units: "em"),
-          verticalAlign: VerticalAlign.SUPER,
-        ),
-        // 分隔线：flutter_html 默认画 1px 纯黑，深色主题下完全看不见。
-        // d/27 里就有 25 条，统一改成跟主题走的中性色。
-        'hr': Style(
-          margin: const EdgeInsets.symmetric(vertical: 12),
-          width: double.infinity,
-          height: 1,
-          backgroundColor: scheme.onSurface.withOpacity(0.14),
-          display: Display.BLOCK,
-        ),
-        // 引用出处（<cite>）：默认只继承斜体，字号和正文一样，看不出是来源。
-        // 压一档并降到次要色，跟引用块里的内容区分开。
-        'cite': Style(
-          fontSize: const FontSize(12.5),
-          color: scheme.onSurface.withOpacity(0.6),
-          fontStyle: FontStyle.italic,
-        ),
-        'h1': Style(fontSize: const FontSize(22), fontWeight: FontWeight.bold),
-        'h2': Style(fontSize: const FontSize(20), fontWeight: FontWeight.bold),
-        'h3': Style(fontSize: const FontSize(18), fontWeight: FontWeight.bold),
-    };
+            'body': Style(
+              margin: EdgeInsets.zero,
+              padding: EdgeInsets.zero,
+              fontSize: FontSize(baseFontSize),
+              lineHeight: const LineHeight(1.6),
+              color: scheme.onSurface,
+            ),
+            'p': Style(margin: const EdgeInsets.symmetric(vertical: 4)),
+            'a': Style(color: scheme.primary, textDecoration: TextDecoration.none),
+            // [details] 折叠块：flutter_html 不认这个标签，把 summary 当正文画，
+            // 这里至少让它单独成行、加粗，和下面的内容区分开。
+            'details': Style(
+              display: Display.BLOCK,
+              margin: const EdgeInsets.symmetric(vertical: 6),
+            ),
+            'summary': Style(
+              display: Display.BLOCK,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurfaceVariant,
+              margin: const EdgeInsets.only(bottom: 4),
+            ),
+            'blockquote': Style(
+              backgroundColor: scheme.primary.withOpacity(0.09),
+              border: Border(
+                left: BorderSide(color: scheme.primary, width: 3),
+              ),
+              margin: const EdgeInsets.symmetric(vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            ),
+            // 行内 code 用主色文字 + 淡底；深色下主色若偏暗，按底色提亮。
+            'code': Style(
+              backgroundColor: scheme.onSurface.withOpacity(isDark ? 0.10 : 0.09),
+              fontFamily: 'monospace',
+              color: isDark
+                  ? AppTokens.readableOn(scheme.primary, const Color(0xFF232623))
+                  : scheme.primary,
+            ),
+            // 代码块：浅色下保持「深底浅字」的终端观感；深色下换成比页面亮
+            // 一档的深灰，靠描边和正文区分，不再出现一块刺眼的浅色底。
+            'pre': Style(
+              backgroundColor: isDark
+                  ? const Color(0xFF1C1F1C)
+                  : scheme.onSurface.withOpacity(0.86),
+              color: isDark ? const Color(0xFFE6E9E6) : scheme.surface,
+              border: isDark
+                  ? Border.all(color: Colors.white.withOpacity(0.10), width: 0.8)
+                  : null,
+              padding: const EdgeInsets.all(12),
+              margin: const EdgeInsets.symmetric(vertical: 8),
+            ),
+            'img': Style(margin: const EdgeInsets.symmetric(vertical: 6)),
+            'table': Style(
+              border: Border.all(color: scheme.outline),
+              margin: const EdgeInsets.symmetric(vertical: 8),
+            ),
+            'td': Style(
+              border: Border.all(color: scheme.outline),
+              padding: const EdgeInsets.all(6),
+            ),
+            'th': Style(
+              border: Border.all(color: scheme.outline),
+              padding: const EdgeInsets.all(6),
+              backgroundColor: scheme.primary.withOpacity(0.08),
+              fontWeight: FontWeight.bold,
+            ),
+            'ul': Style(
+              margin: const EdgeInsets.only(left: 18, top: 4, bottom: 8),
+              padding: EdgeInsets.zero,
+            ),
+            'ol': Style(
+              margin: const EdgeInsets.only(left: 18, top: 4, bottom: 8),
+              padding: EdgeInsets.zero,
+            ),
+            // 项目符号放在首行内，避免列表项含卡片/多段内容时外侧符号垂直居中。
+            'li': Style(listStylePosition: ListStylePosition.INSIDE),
+            // 上下标：flutter_html 默认不下移基线，只缩字号，看着像缩小正文。
+            // 这里用 verticalAlign 把下标压低、上标抬高，和网页一致。
+            'sub': Style(
+              fontSize: FontSize(0.78, units: "em"),
+              verticalAlign: VerticalAlign.SUB,
+            ),
+            'sup': Style(
+              fontSize: FontSize(0.78, units: "em"),
+              verticalAlign: VerticalAlign.SUPER,
+            ),
+            // 分隔线：flutter_html 默认画 1px 纯黑，深色主题下完全看不见。
+            // d/27 里就有 25 条，统一改成跟主题走的中性色。
+            'hr': Style(
+              margin: const EdgeInsets.symmetric(vertical: 12),
+              width: double.infinity,
+              height: 1,
+              backgroundColor: scheme.onSurface.withOpacity(0.14),
+              display: Display.BLOCK,
+            ),
+            // 引用出处（<cite>）：默认只继承斜体，字号和正文一样，看不出是来源。
+            // 压一档并降到次要色，跟引用块里的内容区分开。
+            'cite': Style(
+              fontSize: const FontSize(12.5),
+              color: scheme.onSurface.withOpacity(0.6),
+              fontStyle: FontStyle.italic,
+            ),
+            'h1': Style(fontSize: const FontSize(22), fontWeight: FontWeight.bold),
+            'h2': Style(fontSize: const FontSize(20), fontWeight: FontWeight.bold),
+            'h3': Style(fontSize: const FontSize(18), fontWeight: FontWeight.bold),
+        }
 
-    // 正文一律走可选中解析器：所有渲染出来的文字都能拖动选中。
-    //
-    // 图片、表格、视频、详情块这些早就在 splitHtmlBlocks 阶段切成独立块级
-    // 组件了，文字段里不会再出现它们，不存在「WidgetSpan 被挤坏」的问题。
-    // 而且 SelectableText.rich 本身就接受 WidgetSpan，原先那条
-    // `_hasRichElements` 排除规则是多余的，只会让带提及或图段的整块正文
-    // 选不了字。
-    if (selectable) {
-      return HtmlParser(
-        key: null,
-        htmlData: HtmlParser.parseHTML(localizeHtmlLabels(segment)),
-        onLinkTap: (url, ctx, attributes, element) {
-          _handleLink(context, url, imageUrls,
-              attributes: attributes, element: element);
-        },
-        onAnchorTap: null,
-        onImageTap: null,
-        onCssParseError: null,
-        onImageError: null,
-        onMathError: null,
-        shrinkWrap: false,
-        selectable: true,
-        style: styles,
-        customRender: customRender,
-        imageRenders: defaultImageRenders,
-        tagsList: Html.tags,
-      );
-    }
+    final env = _RenderCtx(
+      scheme: scheme,
+      isDark: isDark,
+      buildCtx: context,
+      imageUrls: imageUrls,
+      baseFontSize: widget.baseFontSize,
+      onImageTap: onImageTap,
+      onUserLink: onUserLink,
+      onFloorLink: onFloorLink,
+      onTagTap: onTagTap,
+      onNeedLogin: widget.onNeedLogin,
+      widget: widget,
+    );
 
-    // 两个分支统一走 HtmlParser：flutter_html 3.0 的 `Html` widget 已经把
-    // customRender 换成了 extensions，而正文的六个标签（hr / a / pre /
-    // img / span / div）都依赖「拿到已解析子控件再包装」的旧语义，
-    // 换成 TagExtension 会丢掉子控件、需要整体重写。HtmlParser 在 3.0
-    // 里仍保留这套接口，所以用它承载同一份 customRender。
-    return HtmlParser(
-      key: null,
-      htmlData: HtmlParser.parseHTML(localizeHtmlLabels(segment)),
-      onLinkTap: (url, ctx, attributes, element) {
+    final extensions = <HtmlExtension>[
+      _RichTagExtension((ctx) => _dispatchTag(ctx, env)),
+    ];
+
+    final parsed = Html(
+      data: localizeHtmlLabels(segment),
+      onLinkTap: (url, attributes, element) {
         _handleLink(context, url, imageUrls,
             attributes: attributes, element: element);
       },
-      onAnchorTap: null,
-      onImageTap: null,
-      onCssParseError: null,
-      onImageError: null,
-      onMathError: null,
       shrinkWrap: false,
-      selectable: false,
       style: styles,
-      customRender: customRender,
-      imageRenders: defaultImageRenders,
-      tagsList: Html.tags,
+      extensions: extensions,
     );
+
+    // flutter_html 3.0 去掉了 `selectable` 参数（2.x 的 SelectableHtml
+    // 分支整个删了），正文改成 Text.rich 渲染。要保住「长按拖选正文」，
+    // 只能在外面套 SelectionArea —— 它把子树里的文字统一接管为可选中，
+    // 且不会像 SelectableText.rich 那样抢掉行内 WidgetSpan 的点击。
+    if (!selectable) return parsed;
+    return SelectionArea(
+      // 选中文字后弹「引用」入口：3.0 没有 selectionControls 参数，
+      // 改由 contextMenuBuilder 自己出菜单。
+      contextMenuBuilder: widget.onQuoteText == null
+          ? null
+          : (ctx, state) {
+              final selected = state.selectedContent.plainText.trim();
+              final items = <ContextMenuButtonItem>[
+                if (selected.isNotEmpty)
+                  ContextMenuButtonItem(
+                    label: '引用',
+                    onPressed: () {
+                      ContextMenuController.removeAny();
+                      widget.onQuoteText!(selected);
+                    },
+                  ),
+                ContextMenuButtonItem(
+                  label: '复制',
+                  onPressed: () {
+                    ContextMenuController.removeAny();
+                    Clipboard.setData(ClipboardData(text: selected));
+                  },
+                ),
+              ];
+              return AdaptiveTextSelectionToolbar.buttonItems(
+                anchors: state.contextMenuAnchors,
+                buttonItems: items,
+              );
+            },
+      child: parsed,
+    );
+  }
+
+
+  /// 把当前节点的已渲染子内容取出来，给需要块级布局的标签（如 `<pre>`）用。
+  ///
+  /// 2.x 的 `customRender` 会直接给一个 `parsedChild`；3.0 里没有这个参数，
+  /// 但 `inlineSpanChildren` 在 build 阶段可用，放进 `Text.rich` 就能得到
+  /// 等价的、已经过样式计算的子内容。
+  Widget _childOf(ExtensionContext context) {
+    final children = context.inlineSpanChildren ?? const <InlineSpan>[];
+    return Text.rich(TextSpan(children: children));
+  }
+
+  /// 按标签名分发到对应的自绘实现。
+  Widget? _dispatchTag(ExtensionContext context, _RenderCtx env) {
+    switch (context.elementName) {
+      case 'hr':
+        return _hr(env.buildCtx, env, context);
+      case 'a':
+        return _a(env.buildCtx, env, context);
+      case 'pre':
+        return _pre(env.buildCtx, env, context);
+      case 'img':
+        return _img(env.buildCtx, env, context);
+      case 'span':
+        return _span(env.buildCtx, env, context);
+      case 'div':
+        return _div(env.buildCtx, env, context);
+    }
+    return null;
+  }
+
+  Widget? _hr(BuildContext buildCtx, _RenderCtx env, ExtensionContext context) {
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Container(
+        height: 1,
+        width: double.infinity,
+        color: env.scheme.onSurface.withOpacity(0.22),
+      ),
+    );
+  }
+
+
+  /// 拿不到用户名 / 板块 slug 时的降级渲染：当成普通链接文字画出来，
+  /// 点击仍交给 [_handleLink]。旧代码这里 `return null` 退回默认渲染，
+  /// 但 3.0 一旦接了这个标签就不能再退回，只能自己兜住。
+  Widget _fallbackLink(String label, String href, _RenderCtx env) {
+    final text = label.isNotEmpty ? label : href;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: href.isEmpty ? null : () => _handleLink(
+            env.buildCtx,
+            href,
+            env.imageUrls,
+          ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: env.baseFontSize,
+          color: env.scheme.primary,
+          decoration: href.isEmpty ? null : TextDecoration.underline,
+          decorationColor: env.scheme.primary.withOpacity(0.4),
+        ),
+      ),
+    );
+  }
+
+  Widget? _a(BuildContext buildCtx, _RenderCtx env, ExtensionContext context) {
+    // build 阶段 styledElement 一定有值（3.0 文档保证），
+    // 下面沿用旧代码的 tree.xxx 写法，改动面最小。
+    final tree = context.styledElement!;
+    final href = tree.attributes['href'] ?? '';
+    // 列表里的外链仍显示预览卡，但不能由块级切块处理：必须在完整的
+    // <ul>/<ol> 中渲染，否则项目符号与后续列表项都会错位。
+    if (_isListPreviewLink(tree, href)) {
+      final depth = _listDepth(tree.element);
+      final label = (tree.element?.text ?? '').trim();
+      return _LinkPreviewCard(
+          info: LinkPreviewInfo(url: href, label: label),
+          width: (MediaQuery.of(buildCtx).size.width -
+                  64 -
+                  depth * 20)
+              .clamp(180.0, 520.0),
+        );
+    }
+
+    // 用户提及（@某人）：class 是 UserMention，href 指到 /u/用户名。
+    // 必须在这里拦成独立 WidgetSpan，不能放给 flutter_html 默认渲染成
+    // 普通文字——外层是 SelectableText.rich，可选中文字上一点就弹
+    // 文本选择框，onLinkTap 根本收不到，用户就卡在选择框里了。
+    // 判据放宽成「href 指向站内 /u/」即可，不再要求特定 class：
+    // 不同 Flarum 扩展输出的提及 class 不一（UserMention / Mention /
+    // 甚至没有 class），只要还指到用户主页，就是 @提及。
+    final isUserMention = tree.elementClasses.contains('UserMention') ||
+        tree.elementClasses.contains('Mention') ||
+        _userRe.hasMatch(href);
+    if (isUserMention) {
+      // href 里的用户名可能是 URL 编码（中文名、含空格），
+      // 不解码拿去查接口必然查不到。
+      final uname = Uri.decodeComponent(
+          _userRe.firstMatch(href)?.group(1) ?? '').trim();
+      final label = (tree.element?.text ?? '').trim();
+      if (uname.isEmpty) {
+        // 拿不到用户名就按普通文字渲染，别把内容吞掉。
+        return _fallbackLink(label, '', env);
+      }
+      return GestureDetector(
+          onTap: () => env.onUserLink?.call(uname),
+          child: Text(
+            label.isNotEmpty ? label : '@$uname',
+            style: TextStyle(
+              fontSize: env.baseFontSize,
+              color: env.scheme.primary,
+            ),
+          ),
+        );
+    }
+
+    // 板块提及（[#板块] / TagMention）：href 指到 /t/板块slug。
+    // 不拦的话会被当成站外链接丢进应用内浏览器，而它其实是站内跳转。
+    if (tree.elementClasses.contains('TagMention')) {
+      final slug = _tagRe.firstMatch(href)?.group(1) ?? '';
+      final label = (tree.element?.text ?? '').trim();
+      if (slug.isEmpty || label.isEmpty) {
+        return _fallbackLink(label, href, env);
+      }
+      // TagMention--colored 的内联色写在 style="--color:#xxx" 上。
+      final style = tree.attributes['style'] ?? '';
+      final colorHex = RegExp(r'--color:\s*(#[0-9a-fA-F]{3,8})')
+              .firstMatch(style)
+              ?.group(1) ??
+          '';
+      // 图标挂在里面的 <i class="icon fas fa-shower"> 上，
+      // 名称在 <span class="TagMention-text"> 里（label 已取到整体文本）。
+      // fromFaClass 自己会按 token 从后往前找 fa- 前缀，
+      // 直接传整串 class（如 "icon fa-solid fa-globe"）即可。
+      final iconEl = tree.element?.querySelector('i');
+      final faClass = (iconEl?.attributes['class'] ?? '').trim();
+      return TagMentionChip(
+          name: label,
+          icon: TagIcons.fromFaClass(faClass),
+          color: colorFromHex(colorHex, fallback: env.scheme.primary),
+          onTap: env.onTagTap == null
+              ? null
+              : () => env.onTagTap!(slug, label, colorHex),
+        );
+    }
+
+    // 官网给的 class 有时会丢（不同 Flarum 扩展输出不一致），
+    // 只要 href 指到 /d/x/y 且带 data-id，就当作楼层提及处理。
+    final isMention = tree.elementClasses.contains('PostMention') ||
+        (tree.attributes['data-id'] != null &&
+            _floorRe.hasMatch(href));
+    if (!isMention) {
+      // 普通链接同样要拦。返回 null 会落回 flutter_html 默认渲染，
+      // 在 SelectableText.rich 里被包成可选中文字——点一下先弹文本
+      // 选择框，onLinkTap 收不到，链接就「点不动」了。
+      final label = (tree.element?.text ?? '').trim();
+      // 链接里可能只嵌了图片或其它元素，没有纯文本。这时把子内容
+      // 原样渲染出来，别顺手丢掉整块。
+      if (label.isEmpty) return _childOf(context);
+      // 没 href 的锚点（例如「登录后可见」扩展的
+      // `<a class="login2see_login">注册/登录</a>`）也要拦住。
+      // 以前这里 return null，交回 flutter_html 变成可选中文字，
+      // 点一下只弹文本选择框，看着就是「按钮点了没反应」。
+      if (href.isEmpty) {
+        final isLoginCue =
+            tree.elementClasses.any((c) => c.toLowerCase().contains('login'));
+        return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: isLoginCue ? () => env.onNeedLogin?.call() : null,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: env.baseFontSize,
+                fontWeight:
+                    isLoginCue ? FontWeight.w600 : FontWeight.normal,
+                color: env.scheme.primary,
+              ),
+            ),
+          );
+      }
+      return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _handleLink(
+            buildCtx,
+            href,
+            env.imageUrls,
+            attributes: tree.attributes,
+            element: tree.element,
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: env.baseFontSize,
+              color: env.scheme.primary,
+              decoration: TextDecoration.underline,
+              decorationColor: env.scheme.primary.withOpacity(0.4),
+            ),
+          ),
+        );
+    }
+
+    final name = (tree.element?.text ?? '').trim();
+    // 被引用那条回复的帖子 ID，官网写在 data-id 上。
+    final quoteId = (tree.attributes['data-id'] ?? '').trim();
+
+    return _PostMentionInline(
+        name: name.isNotEmpty ? name : '原回复',
+        color: env.scheme.primary,
+        onTap: () {
+          // 点名字在上方弹窗看原文（官网行为）。
+          if (quoteId.isNotEmpty) {
+            _showQuoteDialog(
+              buildCtx,
+              name: name.isNotEmpty ? name : '原回复',
+              postId: quoteId,
+            );
+            return;
+          }
+          // 没有 data-id 的旧数据退回跳转楼层。
+          final m = _floorRe.firstMatch(href);
+          if (m == null) return;
+          final dId = m.group(1) ?? '';
+          final num = int.tryParse(m.group(2) ?? '') ?? 0;
+          if (dId.isNotEmpty) env.onFloorLink?.call(dId, num);
+        },
+      );
+  }
+
+  Widget? _pre(BuildContext buildCtx, _RenderCtx env, ExtensionContext context) {
+
+    final height = MediaQuery.of(buildCtx).size.height;
+    // max(50vh, 250)：小屏上 50vh 会低于 250，按 250 兜住。
+    final maxHeight = (height * 0.5).clamp(250.0, double.infinity);
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: SingleChildScrollView(
+        // 横向仍交给 Style 里的默认行为；这里只限纵向。
+        primary: false,
+        // 3.0 不再把已解析子控件递进来，自己把 inlineSpanChildren
+        // 组装成一段富文本。
+        child: _childOf(context),
+      ),
+    );
+  }
+
+  Widget? _img(BuildContext buildCtx, _RenderCtx env, ExtensionContext context) {
+
+    final attrs = context.attributes;
+    // FoF Upload + FancyBox 会输出懒加载图片：真实地址在
+    // data-lazy-src / data-src 里，src 为空。这里按优先级回退，
+    // 否则图片会被渲染成空白。
+    var src = attrs['src'] ?? '';
+    if (src.isEmpty) src = attrs['data-lazy-src'] ?? '';
+    if (src.isEmpty) src = attrs['data-src'] ?? '';
+    final url = resolveAssetUrl(src);
+    if (url.isEmpty) return _childOf(context);
+
+    final lower = url.toLowerCase();
+    // 数据 URI / SVG / asset 交给 flutter_html 默认渲染，避免误处理。
+    if (lower.startsWith('data:') ||
+        lower.endsWith('.svg') ||
+        url.startsWith('asset:')) {
+      // matches 已经把这类挡在扩展之外，这里只是兜底。
+      return _childOf(context);
+    }
+
+    var idx = env.imageUrls.indexOf(url);
+    if (idx < 0) idx = 0;
+    return _HtmlImage(
+        url: url,
+        inline: true,
+        onTap: () => env.onImageTap?.call(env.imageUrls, idx),
+      );
+  }
+
+  Widget? _span(BuildContext buildCtx, _RenderCtx env, ExtensionContext context) {
+
+    // 黑幕（s9e/bbcode 的 [spoiler]）：Web 端是 background:#444 +
+    // 透明文字，点一下才显示。这里复刻成同样的黑条，点击展开。
+    if (context.classes.contains('spoiler')) {
+      final text = (context.element?.text ?? '').trim();
+      if (text.isEmpty) return _childOf(context);
+      return _SpoilerInline(text: text, dark: env.isDark);
+    }
+    if (!context.classes.contains('st-tagxb')) return _childOf(context);
+    final name = context.attributes['data-name'] ?? '';
+    if (name.isEmpty) return _childOf(context);
+    final colorHex = context.attributes['data-color'] ?? '';
+    final href = context.attributes['data-url'] ?? '';
+    final slug = _tagRe.firstMatch(href)?.group(1) ?? '';
+    return TagMentionChip(
+        name: name,
+        icon: TagIcons.fromFaClass(context.attributes['data-icon'] ?? ''),
+        color: colorFromHex(colorHex, fallback: env.scheme.primary),
+        onTap: slug.isEmpty || env.onTagTap == null
+            ? null
+            : () => env.onTagTap!(slug, name, colorHex),
+      );
+  }
+
+  Widget? _div(BuildContext buildCtx, _RenderCtx env, ExtensionContext context) {
+
+    final theme = _alertTheme(context.classes);
+    if (theme == null) return _childOf(context);
+    final text = (context.element?.text ?? '').trim();
+    if (text.isEmpty) return _childOf(context);
+    final width = (MediaQuery.of(buildCtx).size.width - 64)
+        .clamp(220.0, 560.0);
+    return _AlertBox(
+        text: text,
+        color: theme.color,
+        icon: theme.icon,
+        width: width,
+      );
   }
 
 

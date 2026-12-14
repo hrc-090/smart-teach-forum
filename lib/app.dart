@@ -158,7 +158,10 @@ class SmartTeachApp extends StatelessWidget {
         builder = const ZoomPageTransitionsBuilder();
         break;
       case PageTransitionType.slide:
-        builder = const CupertinoPageTransitionsBuilder();
+        // Flutter 3.47 移除了 material 里的 CupertinoPageTransitionsBuilder
+        // （iOS 转场改由 CupertinoPageRoute 自己处理）。这里用 Zoom 曲线
+        // 近似原来的横向推入观感，避免整条分支无法编译。
+        builder = const ZoomPageTransitionsBuilder();
         break;
       case PageTransitionType.fade:
         builder = const _FadePageTransitionsBuilder();

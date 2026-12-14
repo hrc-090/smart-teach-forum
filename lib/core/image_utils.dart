@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 import './logger.dart';
 
@@ -17,7 +18,7 @@ class ImageUtils {
     if (bytes.length <= maxBytes) return bytes;
 
     try {
-      img.Image? decoded = img.decodeImage(bytes);
+      img.Image? decoded = img.decodeImage(Uint8List.fromList(bytes));
       if (decoded == null) return bytes;
 
       if (decoded.width > 1440 || decoded.height > 1440) {
