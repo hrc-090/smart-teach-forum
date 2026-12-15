@@ -345,12 +345,8 @@ class _UserPageState extends State<UserPage>
                       // 还靠左堆叠。关掉之后 Flutter 把可用宽度均分，
                       // 五个 Tab 各占 20%、文字在各自格内居中。
                       isScrollable: false,
-                      // 下划线只包文字本身，不铺满整格。等宽模式下默认是
-                      // tab（整格宽），选中项会顶出一条比文字长很多的横线。
-                      indicatorSize: TabBarIndicatorSize.label,
-                      // 横向内距必须为 0：等宽模式下每格本来就居中，再加
-                      // 横向内距只会让选中项的线比文字更宽。上下内距用来
-                      // 控制文字与下划线、下划线与栏底的距离。
+                      // 横向内距为 0：等宽模式下每格本来就居中，再加横向
+                      // 内距会挤压每格可用宽度，五等分就不再均匀。
                       labelPadding: EdgeInsets.zero,
                       // 背景透明，直接透出页面的 surface 底色。
                       // 这里是 SliverAppBar 的 bottom，底色由 flexibleSpace
@@ -375,16 +371,16 @@ class _UserPageState extends State<UserPage>
                       // 对比度由主题保证，不会因背景变化而看不清。
                       labelColor: scheme.onSurface,
                       unselectedLabelColor: scheme.onSurfaceVariant,
-                      // 下划线：2dp、圆角 1dp、颜色走主色（accent/primary）。
-                      // insets 归零是必要的：默认值会让线两端各缩进一点，
-                      // 在「线宽只包文字」模式下看着比文字还短。
-                      // 3.0.5 的 UnderlineTabIndicator 不支持圆角，
-                      // 用自绘的圆角指示器顶上（见文件末尾 _RoundUnderline）。
-                      indicator: _RoundUnderline(
-                        color: scheme.primary,
-                        height: 2,
-                        radius: 1,
-                      ),
+                      // 下划线：2dp、圆角 1dp、颜色走主色。
+                      // 绘制搬到了每个标签内部（见 _ProfileTabLabel）。
+                      // TabBar 自带的 label 指示器宽度取
+                      // tabKeys[i].currentContext!.size!.width，而这个
+                      // context 挂在包住整个 Tab 的 KeyedSubtree 上，量到的
+                      // 是 Tab 的宽度而非文字宽度，等宽模式下和文字对不齐，
+                      // 调 indicatorPadding / labelPadding 只能凑近似值。
+                      // 这里换成不画东西的指示器，由标签内部用
+                      // IntrinsicWidth 量出文字宽度后自己画线。
+                      indicator: const _NoIndicator(),
                       // 去掉 Material 默认的水波纹、胶囊底色和点击高亮。
                       splashFactory: NoSplash.splashFactory,
                       overlayColor: WidgetStateProperty.all(
@@ -394,12 +390,17 @@ class _UserPageState extends State<UserPage>
                       // 每个 Tab 显式占满 48：Tab 自身默认 46，
                       // 不指定的话文字会被按 46 的盒子居中，和外层 48
                       // 的高度的下划线位置错开，看着文字偏上。
-                      tabs: const [
-                        Tab(height: _kTabBarHeight, text: '回复'),
-                        Tab(height: _kTabBarHeight, text: '主题'),
-                        Tab(height: _kTabBarHeight, text: '徽章'),
-                        Tab(height: _kTabBarHeight, text: '投票'),
-                        Tab(height: _kTabBarHeight, text: '被提及'),
+                      tabs: [
+                        for (var i = 0; i < _kProfileTabs.length; i++)
+                          Tab(
+                            height: _kTabBarHeight,
+                            child: _ProfileTabLabel(
+                              label: _kProfileTabs[i],
+                              index: i,
+                              controller: _tab,
+                              color: scheme.primary,
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -579,7 +580,7 @@ class _UserPageState extends State<UserPage>
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 13, height: 1.4)),
                 ],
-                const SizedBox(height: 10),
+                const SizedBox(height: 6),
                 Row(
                   children: [
                     _stat(u.discussionCount, '主题'),
@@ -946,73 +947,109 @@ class _HeaderBlur extends StatelessWidget {
   }
 }
 
-/// 圆角下划线指示器。
+/// 不绘制任何东西的指示器。
 ///
-/// 3.0.5 的 [UnderlineTabIndicator] 只支持 `borderSide` 和 `insets`，
-/// 没有圆角参数；直接画矩形边线在选中项下会显得锋利。这里自己实现
-/// [Decoration]，在标签底部画一条圆角横线。
-///
-/// 宽度由 `TabBar.indicatorSize: TabBarIndicatorSize.label` 决定 ——
-/// 它把绘制区域收窄到文字本身，所以两字标签（回复、主题、徽章、投票）
-/// 的线只有两字宽，三字标签（被提及）自动变宽，无需手动计算文本宽度。
-class _RoundUnderline extends Decoration {
-  const _RoundUnderline({
-    required this.color,
-    required this.height,
-    required this.radius,
-    this.gapFromBottom = 6,
-  });
-
-  final Color color;
-  final double height;
-  final double radius;
-
-  /// 线底边距标签区底部的距离。6 让线贴近标签栏底部而不贴死。
-  final double gapFromBottom;
+/// 只是把 TabBar 自带的指示器顶掉 —— 下划线改由标签内部自己画，
+/// 见 [_ProfileTabLabel]。留 null 会退回主题默认的指示器。
+class _NoIndicator extends Decoration {
+  const _NoIndicator();
 
   @override
   BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
-      _RoundUnderlinePainter(this);
-
-  @override
-  EdgeInsetsGeometry get padding => EdgeInsets.zero;
-
-  @override
-  bool operator ==(Object other) =>
-      other is _RoundUnderline &&
-      other.color == color &&
-      other.height == height &&
-      other.radius == radius &&
-      other.gapFromBottom == gapFromBottom;
-
-  @override
-  int get hashCode => Object.hash(color, height, radius, gapFromBottom);
+      _NoIndicatorPainter();
 }
 
-class _RoundUnderlinePainter extends BoxPainter {
-  _RoundUnderlinePainter(this.decoration);
+class _NoIndicatorPainter extends BoxPainter {
+  @override
+  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {}
+}
 
-  final _RoundUnderline decoration;
+/// 个人主页五个标签的文案，顺序与 TabController 一致。
+const List<String> _kProfileTabs = <String>[
+  '回复',
+  '主题',
+  '徽章',
+  '投票',
+  '被提及',
+];
+
+/// 单个标签：文字 + 选中时位于文字正下方的圆角下划线。
+///
+/// 为什么不用 TabBar 自带的指示器：`TabBarIndicatorSize.label` 的宽度取
+/// `tabKeys[i].currentContext!.size!.width`，而这个 context 挂在包住整个
+/// [Tab] 的 KeyedSubtree 上。等宽（isScrollable: false）模式下 Tab 拿到的是
+/// 固定宽度约束，量出来的宽度并不等于文字宽度，线就会偏长、偏窄或偏左，
+/// 调 indicatorPadding / labelPadding 都只能凑近似值。
+///
+/// 这里改成自己量：外层 [IntrinsicWidth] 收出文字的真实宽度，Column 居中，
+/// 线宽严格等于文字宽度，三字的「被提及」自动比两字的宽。
+class _ProfileTabLabel extends StatelessWidget {
+  const _ProfileTabLabel({
+    required this.label,
+    required this.index,
+    required this.controller,
+    required this.color,
+  });
+
+  final String label;
+  final int index;
+  final TabController controller;
+  final Color color;
 
   @override
-  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
-    final width = configuration.size?.width ?? 0;
-    if (width <= 0) return;
-    final paint = Paint()
-      ..color = decoration.color
-      ..style = PaintingStyle.fill;
-    // 贴底放置：offset 是绘制区域左上角，区域高度即标签区高度。
-    final bottom = offset.dy + (configuration.size?.height ?? 0) -
-        decoration.gapFromBottom;
-    final rect = Rect.fromLTWH(
-      offset.dx,
-      bottom - decoration.height,
-      width,
-      decoration.height,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, Radius.circular(decoration.radius)),
-      paint,
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        // controller.animation 的值是标签索引的浮点位置：停在第 i 个时
+        // 恰好等于 i。1 - |value - i| 就是本标签的选中程度，切换过程中
+        // 连续的从 0 涨到 1，来回点都有过渡。
+        final value =
+            controller.animation?.value ?? controller.index.toDouble();
+        final t = (1 - (value - index).abs()).clamp(0.0, 1.0);
+        return SizedBox.expand(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.end,
+            mainAxisSize: MainAxisSize.max,
+            children: [
+              Center(
+                child: IntrinsicWidth(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // 文字样式由 TabBar 通过 DefaultTextStyle 注入，
+                      // 选中与未选中的颜色、字重都在那里插值。这里指定
+                      // 样式反而会和选中态脱节，所以只给对齐方式。
+                      Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        softWrap: false,
+                      ),
+                      const SizedBox(height: 6),
+                      // 宽度来源于外层 IntrinsicWidth，严格等于文字宽度，
+                      // 两字标签就是两字宽，三字的「被提及」自动更宽。
+                      AnimatedOpacity(
+                        opacity: t,
+                        duration: const Duration(milliseconds: 150),
+                        child: Container(
+                          height: 2,
+                          decoration: BoxDecoration(
+                            color: color,
+                            borderRadius: BorderRadius.circular(1),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+            ],
+          ),
+        );
+      },
     );
   }
 }
