@@ -340,6 +340,13 @@ class _ProfilePageState extends State<ProfilePage> {
                     .then((_) => _loadMe()),
                 icon: const Icon(Icons.login),
                 label: const Text('登录'),
+                // 默认 ElevatedButton 底色取 surfaceContainerLow，深色模式
+                // 下偏暗、和卡片糊在一起看不清。显式用主题主色底 + onPrimary
+                // 前景，明暗两种模式都足够醒目。
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Theme.of(context).colorScheme.primary,
+                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                ),
               ),
             ],
           ),
