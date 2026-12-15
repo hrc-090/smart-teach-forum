@@ -133,6 +133,16 @@ class _DiscussionPageState extends State<DiscussionPage> {
   /// 上一次的滚动偏移，仅用于诊断日志。
   double _lastPixels = 0;
 
+  /// 末层贴底时，列表上方需要补的空白高度。
+  ///
+  /// 落在全帖最后一层时，理想效果是这一层贴着屏幕底部，上面是前文。
+  /// 但如果它之后的楼层太少、总内容不足一屏，滚动量为 0，`jumpTo` 无处
+  /// 可去，末层就只能顶在屏幕最上方、下面空一大片。
+  ///
+  /// 这里在列表顶部补一段等于「视口高 - 内容高」的空白，把内容整体压到
+  /// 底部。补上之后内容刚好占满一屏，滚动量为 0 也不会露白。
+  double _tailFillHeight = 0;
+
   /// 用户是否真的滚过这条列表。
   ///
   /// 阅读进度按「视口底边那一层」记，短帖一屏就能显示完，首屏一落位
@@ -330,15 +340,31 @@ class _DiscussionPageState extends State<DiscussionPage> {
     if (!mounted) return;
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_scroll.hasClients) return;
-    final pos = _scroll.position;
+
     final total = _totalFloors;
     final bool atTail =
         !showHeader && total > 0 && _anchor >= total && !_hasMoreAfter;
+
+    // 每次落位都先把旧留白清掉：不清的话，接下来量到的是被留白撑过的
+    // 高度，算出的差值是 0；跳去非末尾楼层时会一直空一大块。
+    if (_tailFillHeight != 0) {
+      setState(() => _tailFillHeight = 0);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scroll.hasClients) return;
+    }
+
+    if (atTail) {
+      await _applyTailFill();
+      if (!mounted || !_scroll.hasClients) return;
+    }
+
+    final pos = _scroll.position;
     final double want;
     if (showHeader) {
       want = pos.minScrollExtent;
     } else if (atTail) {
-      // 贴底：最后一层完整落在视口里，下面那条留白正好被吃掉。
+      // 贴底：最后一层完整落在视口里。上面已经补足留白，这里直接到
+      // 最大滚动量，末层就停在屏幕底部。
       want = pos.maxScrollExtent;
     } else {
       want = 0.0;
@@ -348,6 +374,38 @@ class _DiscussionPageState extends State<DiscussionPage> {
       pos.jumpTo(target);
     }
     _lastPixels = target;
+  }
+
+  /// 末层贴底时，按需在列表顶部补空白，返回是否改动了布局。
+  ///
+  /// 量的是「已加载楼层 + 页头 + 底部留白」的真实高度，不是
+  /// `maxScrollExtent`。后者在内容不足一屏时恒为 0，反推不出内容高度，
+  /// 而不足一屏恰恰就是需要补留白的场景。
+  Future<bool> _applyTailFill() async {
+    final viewport = _scroll.position.context.storageContext.findRenderObject();
+    if (viewport is! RenderBox || !viewport.attached) return false;
+    final viewportHeight = viewport.size.height;
+
+    // 累加所有已渲染楼层的实际高度。懒加载下视口外的楼层可能还没
+    // 构建，但末层贴底的场景内容本来就不足一屏，全部都已渲染。
+    var contentHeight = 0.0;
+    var seen = 0;
+    for (final n in _sortedNumbers) {
+      final box = _keys[n]?.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+      contentHeight += box.size.height;
+      seen++;
+    }
+    if (seen == 0) return false;
+    // 底部那圈用来避开悬浮按钮的留白也算进内容高度。
+    contentHeight += 72 + MediaQuery.of(context).padding.bottom;
+
+    final gap = viewportHeight - contentHeight;
+    if (gap <= 0.5) return false;
+    if ((_tailFillHeight - gap).abs() < 0.5) return false;
+    setState(() => _tailFillHeight = gap);
+    await WidgetsBinding.instance.endOfFrame;
+    return true;
   }
 
   /// 静默刷新：只更新讨论元信息、就地替换同号楼层，绝不重建列表。
@@ -1422,9 +1480,16 @@ class _DiscussionPageState extends State<DiscussionPage> {
                       )
                     : const SizedBox.shrink(key: ValueKey('header-empty'));
               }
+              // 最远端补一段空白，把整条列表压向视口底部。见 _tailFillHeight。
+              if (i == reverseCount + 2) {
+                return SizedBox(
+                  key: const ValueKey('tail-fill'),
+                  height: _tailFillHeight,
+                );
+              }
               return _buildFloor(_anchor - 1 - i);
             },
-            childCount: reverseCount + 2,
+            childCount: reverseCount + 3,
           ),
         ),
         // ---- 锚点及之后 ----
