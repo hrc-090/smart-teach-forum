@@ -340,12 +340,16 @@ class _UserPageState extends State<UserPage>
                   // 代价是 tabAlignment 不再生效（它只服务于可滚动模式）。
                   isScrollable: false,
                   labelStyle: const TextStyle(
-                    fontSize: 15,
+                    fontSize: 16,
                     fontWeight: FontWeight.w600,
                   ),
+                  // 下划线只包住文字本身，不铺满整格：等宽模式下默认是
+                  // tab（整格宽），选中项会顶出一条比文字长很多的横线，
+                  // 和标签宽度对不上。改成 label 后线宽跟着文字走。
+                  indicatorSize: TabBarIndicatorSize.label,
                   // 标签栏整体加高：默认行高 46 偏紧，加一点垂直留白，
                   // 下划线离文字远一些，指按目标也更大。
-                  labelPadding: const EdgeInsets.symmetric(vertical: 6),
+                  labelPadding: const EdgeInsets.symmetric(vertical: 8),
                   // 展开和收起压的底色不一样，必须分开取色：
                   // - 展开：标签栏落在头图底部的留白区，那里是
                   //   `_buildHeaderBackground` 的 ColoredBox(surface)，
