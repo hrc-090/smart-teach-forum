@@ -712,6 +712,17 @@ class _DomBlockReader {
         );
       }
     }
+    // 段内混排的图片单独成块。
+    //
+    // 以行内 WidgetSpan 参与排版时，图片高度会撑大整行框，文字被挤到图片
+    // 垂直中点，图与字之间空出一大块。这里把 <img>（含被 <a> 包着的）从
+    // 行内序列里摘出来，改成纵向排列的独立图片块；纯图段落本来就走块级
+    // 通道，不受影响。
+    final hasImg = el.querySelectorAll('img').isNotEmpty;
+    if (hasImg) {
+      final mixed = _mixedWithImage(el);
+      if (mixed != null) return mixed;
+    }
     final spans = _inlineChildrenOf(el);
     if (spans.isEmpty) return null;
     final style = bold
@@ -727,7 +738,60 @@ class _DomBlockReader {
     );
   }
 
+  /// 段落里文字与图片混排时的排版：切成若干「文字段 / 图片段」纵向排。
+  ///
+  /// 图片若留在行内，会把它所在那一行的行框撑到图片高度，文字被挤到
+  /// 垂直中点，图与字之间出现巨大空白。把图片摘成独占一行的块，文字
+  /// 按正常行高排在图片上方、下方，观感与网页端一致。
+  ///
+  /// 返回 null 表示这张图本来就独占一行（前后没有文字），交给行内渲染
+  /// 反而更省事。
+  Widget? _mixedWithImage(dom.Element el) {
+    final parts = <Widget>[];
+    var pending = <dom.Node>[];
+
+    void flushText() {
+      if (pending.isEmpty) return;
+      final spans = <InlineSpan>[];
+      _collect(pending, const _CumStyle(), spans);
+      pending = <dom.Node>[];
+      if (spans.isEmpty) return;
+      parts.add(Text.rich(TextSpan(style: _bodyStyle(), children: spans)));
+    }
+
+    for (final node in el.nodes.toList()) {
+      final isImg = node is dom.Element &&
+          node.localName?.toLowerCase() == 'img';
+      if (!isImg) {
+        pending.add(node);
+        continue;
+      }
+      flushText();
+      final span = _image(node);
+      if (span is WidgetSpan) {
+        parts.add(Align(
+          alignment: Alignment.centerLeft,
+          child: span.child,
+        ));
+      }
+    }
+    flushText();
+
+    // 只有一个部分说明没有文字夹着图片，不干预。
+    if (parts.length < 2) return null;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: parts,
+      ),
+    );
+  }
+
   Widget _pre(dom.Element el) {
+    // 论坛在代码块后面挂了一段 highlight.js 的 <script>，直接取 el.text
+    // 会把它当代码内容打印出来。先把 script/style 摘掉再取文字。
     // 论坛在代码块后面挂了一段 highlight.js 的 <script>，直接取 el.text
     // 会把它当代码内容打印出来。先把 script/style 摘掉再取文字。
     final clone = el.clone(true);
@@ -2428,11 +2492,24 @@ class _HtmlImageState extends State<_HtmlImage> {
               if (widget.inline) {
                 // 行内小图：按解码像素尺寸显示，超宽才缩到正文宽度。
                 // 小图不再被放大成全宽大图（网页端小按钮截图就这样）。
+                //
+                // 行内图必须限高。它以 WidgetSpan 参与行内排版，高度会撑大
+                // 整行框；配 PlaceholderAlignment.middle 后，同一行文字被挤
+                // 到图片的垂直中点，一张长图和它上面的文字之间就空出一大块。
+                // 行内只适合表情、小图标，超过几行字高的就限到该尺寸。
                 final double dispW;
                 final double dispH;
                 if (_decodedW != null && _decodedH != null) {
-                  dispW = _decodedW!.clamp(1.0, w);
-                  dispH = dispW * _decodedH! / _decodedW!;
+                  final rawW = _decodedW!.clamp(1.0, w);
+                  final rawH = rawW * _decodedH! / _decodedW!;
+                  final maxInline = fontSize * 1.6;
+                  if (rawH > maxInline) {
+                    dispH = maxInline;
+                    dispW = dispH * _decodedW! / _decodedH!;
+                  } else {
+                    dispW = rawW;
+                    dispH = rawH;
+                  }
                 } else {
                   dispW = 80.0;
                   dispH = 60.0;
