@@ -462,7 +462,12 @@ class _DomBlockReader {
     if (body == null) return _plain(html);
     final blocks = _blocksOf(body.nodes, _ListKind.none);
     if (blocks.isEmpty) {
-      final text = body.text.trim();
+      // 兜底走纯文本时也要先摘掉 script/style，否则整段 JS 会被当正文显示。
+      final clone = body.clone(true);
+      for (final junk in clone.querySelectorAll('script, style, link')) {
+        junk.remove();
+      }
+      final text = clone.text.trim();
       if (text.isEmpty) return const SizedBox.shrink();
       return Text(text, style: _bodyStyle());
     }
@@ -520,6 +525,9 @@ class _DomBlockReader {
       }
       if (node is! dom.Element) continue;
       final tag = node.localName?.toLowerCase() ?? '';
+      // script / style 里的内容不是正文。论坛每个代码块后面都跟一段
+      // highlight.js 的 <script>，不过滤就会被当成文字渲染出来。
+      if (_skipTags.contains(tag)) continue;
 
       if (_blockTags.contains(tag)) {
         flush();
@@ -537,6 +545,11 @@ class _DomBlockReader {
   /// HTML 源码里的换行不该在正文里体现成空行，压成一个空格。
   static String _squash(String t) =>
       t.replaceAll(RegExp(r'[ \t\r\n]+'), ' ');
+
+  /// 不是正文、必须整棵跳过的标签。
+  static const Set<String> _skipTags = {
+    'script', 'style', 'link', 'meta', 'noscript', 'template', 'head',
+  };
 
   /// 自己成块、由 Column 纵向排列的标签。
   static const Set<String> _blockTags = {
@@ -681,6 +694,24 @@ class _DomBlockReader {
   }
 
   Widget? _para(dom.Element el, {bool bold = false}) {
+    // <p> 里也可能嵌块级元素（论坛的 [*] 列表项就是 <li><p>…</p></li>，
+    // 或者表格里塞了列表）。这时必须纵向排，摊成一行会叠字。
+    final hasBlock = el.nodes.any(
+      (n) => n is dom.Element && _blockTags.contains(n.localName ?? ''),
+    );
+    if (hasBlock) {
+      final blocks = _blocksOf(el.nodes, _ListKind.none);
+      if (blocks.isNotEmpty) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: blocks,
+          ),
+        );
+      }
+    }
     final spans = _inlineChildrenOf(el);
     if (spans.isEmpty) return null;
     final style = bold
@@ -697,7 +728,13 @@ class _DomBlockReader {
   }
 
   Widget _pre(dom.Element el) {
-    final code = el.text.replaceAll(RegExp(r'^\n+'), '').trimRight();
+    // 论坛在代码块后面挂了一段 highlight.js 的 <script>，直接取 el.text
+    // 会把它当代码内容打印出来。先把 script/style 摘掉再取文字。
+    final clone = el.clone(true);
+    for (final junk in clone.querySelectorAll('script, style, link')) {
+      junk.remove();
+    }
+    final code = clone.text.replaceAll(RegExp(r'^\n+'), '').trimRight();
     if (code.isEmpty) return const SizedBox.shrink();
     return Container(
       width: double.infinity,
@@ -802,6 +839,20 @@ class _DomBlockReader {
   }
 
   Widget _table(dom.Element el) {
+    // 先按全表最大列数铺平，宽表就横向滚动，不要挤压单元格。
+    var colCount = 0;
+    for (final tr in el.querySelectorAll('tr')) {
+      final n = tr.children
+          .where((c) =>
+              (c.localName ?? '') == 'td' || (c.localName ?? '') == 'th')
+          .length;
+      if (n > colCount) colCount = n;
+    }
+    if (colCount == 0) return const SizedBox.shrink();
+    // 单元格等宽，但整表有最小宽度：代码列往往很长，太挤会挤成竖排。
+    final totalWidth = MediaQuery.of(env.buildCtx).size.width - 32;
+    final minWidth = (colCount * 120.0).clamp(totalWidth, 2000.0);
+
     final rows = <Widget>[];
     for (final tr in el.querySelectorAll('tr')) {
       final cells = <Widget>[];
@@ -809,39 +860,64 @@ class _DomBlockReader {
         final name = cell.localName?.toLowerCase() ?? '';
         if (name != 'td' && name != 'th') continue;
         final isHead = name == 'th';
-        cells.add(Flexible(
-          child: Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              border: Border.all(color: scheme.outline, width: 0.8),
-              color: isHead ? scheme.primary.withOpacity(0.08) : null,
-            ),
-            child: Text.rich(
-              TextSpan(
-                style: _bodyStyle().copyWith(
-                  fontWeight: isHead ? FontWeight.bold : null,
-                ),
-                children: _inlineChildrenOf(cell),
-              ),
-              softWrap: true,
-            ),
+        cells.add(Container(
+          width: minWidth / colCount,
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            border: Border.all(color: scheme.outline, width: 0.8),
+            color: isHead ? scheme.primary.withOpacity(0.08) : null,
           ),
+          child: _cellContent(cell, isHead),
         ));
       }
       if (cells.isEmpty) continue;
-      rows.add(Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: cells,
+      // IntrinsicHeight 让同一行单元格等高，边框才对得齐；不套它会出现
+      // 「上一行矮、下一行压上来」的错位。
+      rows.add(IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: cells,
+        ),
       ));
     }
     if (rows.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: rows,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: rows,
+        ),
       ),
+    );
+  }
+
+  /// 单元格内容：里面还有块级元素（段落、列表、表格）时就按块纵排，
+  /// 否则才当成一段行内文字 —— 一律摊平会把多段压成同一行。
+  Widget _cellContent(dom.Element cell, bool isHead) {
+    final hasBlock = cell.nodes.any(
+      (n) => n is dom.Element && _blockTags.contains(n.localName ?? ''),
+    );
+    if (hasBlock) {
+      final blocks = _blocksOf(cell.nodes, _ListKind.none);
+      if (blocks.isNotEmpty) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: blocks,
+        );
+      }
+    }
+    return Text.rich(
+      TextSpan(
+        style: _bodyStyle().copyWith(
+          fontWeight: isHead ? FontWeight.bold : null,
+        ),
+        children: _inlineChildrenOf(cell),
+      ),
+      softWrap: true,
     );
   }
 
@@ -906,8 +982,18 @@ class _DomBlockReader {
       }
       if (node is! dom.Element) continue;
       final tag = node.localName?.toLowerCase() ?? '';
+      if (_skipTags.contains(tag)) continue;
       if (_blockTags.contains(tag) && tag != 'br') {
-        _collect(node.nodes, inherited, out);
+        // 行内流里忽然冒出一个块级元素：只取它的文字，并在前后补换行，
+        // 别把它的子节点直接铺进来 —— 那会让块边界消失、文字压在一起。
+        final text = node.text.replaceAll(RegExp(r'[ \t\r\n]+'), ' ').trim();
+        if (text.isEmpty) continue;
+        if (out.isNotEmpty) out.add(const TextSpan(text: '\n'));
+        out.add(TextSpan(
+          text: text,
+          style: inherited.toTextStyle(scheme, isDark),
+        ));
+        out.add(const TextSpan(text: '\n'));
         continue;
       }
       final span = _inlineSpan(node, tag, inherited);
