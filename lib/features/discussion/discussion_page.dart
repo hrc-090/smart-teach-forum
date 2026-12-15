@@ -112,8 +112,6 @@ class _DiscussionPageState extends State<DiscussionPage> {
   /// 当前视口顶部所在的楼层，供快速跳转面板显示进度。
   int _currentFloor = 0;
 
-  /// 正文大标题滚出视口后，顶栏才浮现标题。
-  bool _showAppBarTitle = false;
 
   List<Reaction> _reactions = const [];
   final Set<String> _pendingVote = {};
@@ -739,11 +737,6 @@ class _DiscussionPageState extends State<DiscussionPage> {
         DateTime.now().isAfter(_earlierCooldownUntil) &&
         pixels <= pos.minScrollExtent + 300) {
       _loadEarlier();
-    }
-
-    final shouldShow = _anchor > 1 || pixels > 180;
-    if (shouldShow != _showAppBarTitle && mounted) {
-      setState(() => _showAppBarTitle = shouldShow);
     }
 
     // 网页端在滚动里 100ms 防抖后再算阅读位置；这里照做，避免每帧遍历
@@ -1411,14 +1404,16 @@ class _DiscussionPageState extends State<DiscussionPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: AnimatedOpacity(
-          opacity: _showAppBarTitle ? 1.0 : 0.0,
-          duration: const Duration(milliseconds: 180),
-          child: Text(
-            _title.isEmpty ? '帖子' : _title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+        // 标题常驻，不跟着滚动淡入淡出。
+        //
+        // 以前是滚过 180px 才浮现，刚进页面时顶栏空着，用户得滑一下
+        // 才知道自己在哪个帖子；深色顶栏上还会以为是没加载出来。
+        // 正文里的大标题仍然在，两处不冲突：一个是「我在哪」，一个是
+        // 「这帖讲什么」。
+        title: Text(
+          _title.isEmpty ? '帖子' : _title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
         actions: [
           if (_loggedIn) _subscriptionAction(Theme.of(context).colorScheme),
