@@ -248,7 +248,7 @@ class PostTile extends StatelessWidget {
     return Align(
       alignment: Alignment.centerLeft,
       child: TextButton(
-        onPressed: () => _showRepliedBySheet(context),
+        onPressed: () => _showRepliedByDialog(context),
         style: TextButton.styleFrom(
           visualDensity: VisualDensity.compact,
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
@@ -276,80 +276,125 @@ class PostTile extends StatelessWidget {
     );
   }
 
-  /// 弹出回复预览：一层一条，点进去跳过去。
-  void _showRepliedBySheet(BuildContext outer) {
+  /// 弹出回复预览：一层一条，跟正文里点「提及」那个弹窗一个样子。
+  ///
+  /// 提及点开是圆角 Dialog + 标题行 + 分割线 + 正文，这里照搬同一套
+  /// 视觉，免得同一个应用里两种预览长得不一样。区别只是内容从网络取
+  /// 换成直接用已经拿到的楼层数据，点标题右侧的楼层号可以跳过去。
+  void _showRepliedByDialog(BuildContext outer) {
     final host = outer.findAncestorStateOfType<_DiscussionPageState>();
     if (host == null) return;
-    showModalBottomSheet<void>(
+    final scheme = Theme.of(outer).colorScheme;
+    showDialog<void>(
       context: outer,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        final scheme = Theme.of(sheetContext).colorScheme;
-        return SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(sheetContext).size.height * 0.7,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                  child: Text(
-                    '回复了这条回复',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onSurface,
+      barrierColor: Colors.black.withOpacity(0.35),
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.fromLTRB(20, 60, 20, 140),
+        backgroundColor: scheme.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                child: Row(
+                  children: [
+                    Icon(Icons.reply_all, size: 16, color: scheme.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '${repliedBy.length} 人回复了这条回复',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.primary,
+                        ),
+                      ),
                     ),
-                  ),
+                    GestureDetector(
+                      onTap: () => Navigator.of(ctx).pop(),
+                      child: Icon(Icons.close,
+                          size: 18, color: scheme.onSurfaceVariant),
+                    ),
+                  ],
                 ),
-                Flexible(
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.only(bottom: 8),
-                    itemCount: repliedBy.length,
-                    itemBuilder: (_, i) {
-                      final p = repliedBy[i];
-                      final name = p.author?.displayName ?? '';
-                      final floor = p.number ?? 0;
-                      return ListTile(
-                        dense: true,
-                        leading: Icon(
-                          Icons.subdirectory_arrow_right,
-                          size: 18,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                        title: Text(
-                          name.isEmpty ? '匿名' : name,
-                          style: const TextStyle(fontSize: 14),
-                        ),
-                        subtitle: Text(
-                          floor > 0 ? '#$floor' : '',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                        onTap: () {
-                          Navigator.of(sheetContext).pop();
-                          // 直接在本页跳楼层。用 bottom sheet 自己的
-                          // context 找不到外层页面状态（它挂在根
-                          // navigator 上），所以在弹窗前把当前页状态
-                          // 捕获到 host 里。
-                          if (floor > 0) host._jumpTo(floor);
-                        },
-                      );
-                    },
+              ),
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: scheme.onSurface.withOpacity(0.08),
+              ),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  itemCount: repliedBy.length,
+                  separatorBuilder: (_, __) => Divider(
+                    height: 1,
+                    thickness: 1,
+                    indent: 14,
+                    endIndent: 14,
+                    color: scheme.onSurface.withOpacity(0.06),
                   ),
+                  itemBuilder: (_, i) {
+                    final p = repliedBy[i];
+                    final name = p.author?.displayName ?? '';
+                    final floor = p.number ?? 0;
+                    return InkWell(
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        if (floor > 0) host._jumpTo(floor);
+                      },
+                      child: Padding(
+                        padding:
+                            const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    name.isEmpty ? '匿名' : name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: scheme.onSurface,
+                                    ),
+                                  ),
+                                ),
+                                if (floor > 0)
+                                  Text(
+                                    '#$floor',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 5),
+                            // 正文预览：跟提及弹窗一样用 HtmlContent，
+                            // 图片、代码块、表情都能正常显示。
+                            HtmlContent(html: p.contentHtml),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
