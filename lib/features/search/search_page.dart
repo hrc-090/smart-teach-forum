@@ -285,6 +285,16 @@ class _SearchPageState extends State<SearchPage> {
               for (final q in recent)
                 ActionChip(
                   label: Text(q),
+                  // 原版是纯椭圆胶囊、没有边框。新版 Flutter 的 M3 默认
+                  // 给了个带描边的小圆角方框，观感差一截，这里显式指回。
+                  shape: const StadiumBorder(side: BorderSide.none),
+                  side: BorderSide.none,
+                  backgroundColor: Theme.of(context)
+                      .colorScheme
+                      .onSurface
+                      .withOpacity(0.05),
+                  elevation: 0,
+                  pressElevation: 0,
                   onPressed: () {
                     _controller.text = q;
                     _submit(q);
