@@ -340,25 +340,23 @@ class _DiscussionPageState extends State<DiscussionPage> {
   /// 不是 `_maxNumber`。分段加载一次只取 40 层，`_maxNumber` 只是当前已加载
   /// 到的最深层，拿它比较会把「段落末尾」误当成「全帖末尾」，跳中间楼层时
   /// 也会被贴到底，落点看着像跳错了。
-  Future<void> _resetScrollToAnchor({
-    bool showHeader = false,
-    bool allowTail = false,
-  }) async {
+  Future<void> _resetScrollToAnchor({bool showHeader = false}) async {
     if (!mounted) return;
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_scroll.hasClients) return;
 
     final total = _totalFloors;
-    // 末层贴底只在「用户主动跳到最后一层」时做。
+    // 锚点落在末尾时不要「贴顶」。
     //
-    // 打开帖子的进度恢复也会把锚点落到末层（读到倒数第二层时 target 就是
-    // 最后一层），如果这里不分来源一律贴底，一进帖子就是最后一层贴在屏幕
-    // 下方、上方一片空白，像是排版塌了。恢复应该正常从锚点层开始读。
-    final bool atTail = allowTail &&
-        !showHeader &&
-        total > 0 &&
-        _anchor >= total &&
-        !_hasMoreAfter;
+    // 正常落位是把锚点层贴住视口顶部，这对中间楼层合适；但锚点已经是最后
+    // 一层时，贴顶等于把最后一楼顶到屏幕最上方、下方留一大片空白，看上去
+    // 像内容没加载完。阅读进度恢复到末尾正是这种情况。
+    //
+    // 末尾的正确落点是让内容底部对齐视口底部（贴底），这样能看见最后一层
+    // 和它上面几层，符合「读到这里了」的直觉。主动跳楼与进度恢复都该如此，
+    // 所以不再按来源区分。
+    final bool atTail =
+        !showHeader && total > 0 && _anchor >= total && !_hasMoreAfter;
 
     // 每次落位都先把旧留白清掉：不清的话，接下来量到的是被留白撑过的
     // 高度，算出的差值是 0；跳去非末尾楼层时会一直空一大块。
@@ -508,7 +506,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
     if (target < 1) return;
     if (_byNumber.containsKey(target) && target == _anchor) {
       // 已经锚在这一层，只是用户滑走了：把视图拉回锚点即可。
-      await _resetScrollToAnchor(showHeader: target <= 1, allowTail: true);
+      await _resetScrollToAnchor(showHeader: target <= 1);
       return;
     }
 
@@ -517,7 +515,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
       _anchor = target;
       setState(() {});
       _highlightFloor = target;
-      await _resetScrollToAnchor(showHeader: target <= 1, allowTail: true);
+      await _resetScrollToAnchor(showHeader: target <= 1);
       _schedulePositionCalc();
       _clearHighlightLater(target);
       return;
@@ -530,7 +528,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
       final d = _discussion;
       if (d == null) return;
       _applySegment(d, posts, target);
-      await _resetScrollToAnchor(showHeader: _anchor <= 1, allowTail: true);
+      await _resetScrollToAnchor(showHeader: _anchor <= 1);
       _highlightFloor = target;
       if (mounted) setState(() {});
       _schedulePositionCalc();

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../widgets/tag_mention_chip.dart';
-import '../../widgets/tag_chip.dart';
+import '../../core/design_tokens.dart';
 import '../../core/models.dart';
 import '../../core/services/app_state.dart';
 import '../../core/services/forum_service.dart';
@@ -12,8 +12,9 @@ import '../../core/utils.dart';
 import 'tag_discussions_page.dart';
 import 'tag_subscription_sheet.dart';
 
-/// 板块浏览：按父标签分组，一个主板一张白卡，子版用胶囊平铺。
-/// 关注设置作为新增入口放在卡片头部，其余外观与原版一致。
+/// 板块浏览（方案 E · 杂志色块包裹）：
+/// 每个主板是一整块取自官网配色的渐变 section，子版以白卡内嵌其中，
+/// 用「封闭色块」本身表达「主板 → 子版」的归属关系。
 class TagsPage extends StatefulWidget {
   const TagsPage({Key? key}) : super(key: key);
 
@@ -222,6 +223,70 @@ class _TagsPageState extends State<TagsPage> {
 }
 
 /// 官网色为空时的中性回退（墨绿灰，与品牌色同色系）。
+const Color _fallbackBoardColor = Color(0xFF4B5B52);
+
+/// 主题色盘：主板从这几个色位里轮着取，跟随 App 主题（含动态取色）变化。
+///
+/// 不用官网 tag.color：动态取色开着时，官网色和壁纸取出来的整套配色
+/// 完全不在一个色系里，一块块铺开很跳。改成从主题盘分配后，换主题
+/// 或换壁纸，板块色会跟着一起变。
+List<Color> _boardPalette(ColorScheme scheme) => <Color>[
+      scheme.primary,
+      scheme.tertiary,
+      scheme.secondary,
+      scheme.primaryContainer,
+      scheme.tertiaryContainer,
+      scheme.secondaryContainer,
+    ];
+
+/// 取主板色相，并把明度收敛到「白字对比度 ≥ 4.5:1」（WCAG AA）。
+///
+/// 色盘里深浅都有（primary 通常很深，container 很浅），直接配白字会
+/// 看不清。这里保留色相，按真实的 gamma 相对亮度逐步压暗/提亮，直到
+/// 白字对比度达标。
+Color boardColor(Tag tag, [ColorScheme? scheme]) {
+  final palette = scheme == null ? null : _boardPalette(scheme);
+  // 按 slug 稳定散列：同一个板块每次进来都是同一个颜色，不会跳。
+  final Color raw;
+  if (palette != null && palette.isNotEmpty) {
+    final seed = tag.slug.isEmpty ? tag.name : tag.slug;
+    var h = 0;
+    for (final unit in seed.codeUnits) {
+      h = (h * 31 + unit) & 0x7fffffff;
+    }
+    raw = palette[h % palette.length];
+  } else {
+    final parsed = Tag.parseColor(tag.color);
+    raw = parsed != null ? Color(parsed) : _fallbackBoardColor;
+  }
+
+  // sRGB 通道线性化 + WCAG 相对亮度。
+  double relativeLuminance(Color c) {
+    double lin(int v) {
+      final s = v / 255;
+      return s <= 0.03928
+          ? s / 12.92
+          : ((s + 0.055) / 1.055) *
+              ((s + 0.055) / 1.055) *
+              ((s + 0.055) / 1.055);
+    }
+
+    return 0.2126 * lin(c.red) + 0.7152 * lin(c.green) + 0.0722 * lin(c.blue);
+  }
+
+  // 白字对比度 = 1.05 / (L + 0.05)，要求 ≥ 4.5 → L ≤ 0.1833。
+  const maxLuma = 0.183;
+  var out = raw;
+  for (var i = 0; i < 24 && relativeLuminance(out) > maxLuma; i++) {
+    out = Color.lerp(out, Colors.black, 0.05)!;
+  }
+  // 过暗的字底色可略提亮，避免纯黑糊成一片（对比度上限无需担心）。
+  for (var i = 0; i < 6 && relativeLuminance(out) < 0.025; i++) {
+    out = Color.lerp(out, Colors.white, 0.04)!;
+  }
+  return out;
+}
+
 class _TagGroup extends StatelessWidget {
   const _TagGroup({
     required this.parent,
@@ -237,37 +302,70 @@ class _TagGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 主板用纯色，不做渐变：整块铺一个色相更干净。
+    // 深色主题里压暗三成：大面积亮色块在暗背景上非常刺眼，
+    // 压暗后白字对比反而更高，色相仍然认得出是哪个板块。
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final scheme = Theme.of(context).colorScheme;
-    // 回到原版外观：白卡 + 板块色圆点 + 名称 + 子版胶囊，一个主板一张卡。
-    // 之前改成大面积彩色块内嵌双列子版卡，整页色块很重、和原版的
-    // 轻量列表差别很大。关注设置按钮作为新功能保留在卡片头部。
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
+    final base = isDark
+        ? Color.lerp(boardColor(parent, scheme), Colors.black, 0.32)!
+        : boardColor(parent, scheme);
+    // 透一点底，满不透明的色块占满整屏时太重。
+    final alpha = isDark ? 0.86 : 0.82;
+    final count = children.length;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: base.withOpacity(alpha),
+        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+        boxShadow: [
+          BoxShadow(
+            color: base.withOpacity(0.22),
+            blurRadius: 12,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: EdgeInsets.fromLTRB(14, 13, 14, count > 0 ? 13 : 13),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // 主板头部：语义图标 + 名称 + 数量聚合 + 进入箭头，整体可点。
             InkWell(
               onTap: () => onTapTag(parent),
+              borderRadius: BorderRadius.circular(AppTokens.radiusMd),
               child: Row(
                 children: [
                   Container(
-                    width: 10,
-                    height: 10,
+                    width: 38,
+                    height: 38,
                     decoration: BoxDecoration(
-                      color: parent.color != null
-                          ? Color(Tag.parseColor(parent.color) ?? 0xFF26A03D)
-                          : scheme.primary,
-                      shape: BoxShape.circle,
+                      color: Colors.white.withOpacity(0.18),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Icon(
+                      TagIcons.of(parent),
+                      size: 21,
+                      color: Colors.white,
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 11),
                   Expanded(
-                    child: Text(
-                      parent.name,
-                      style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w600),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          parent.name.isEmpty ? '全部板块' : parent.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   // 关注设置入口：图标直接反映当前状态，点开是五档选择。
@@ -275,20 +373,36 @@ class _TagGroup extends StatelessWidget {
                     subscription: TagSubscription.fromApi(parent.subscription),
                     onPressed: () => onSubscription(parent),
                   ),
-                  Icon(Icons.chevron_right,
-                      size: 18, color: scheme.onSurfaceVariant),
+                  const Icon(Icons.chevron_right,
+                      size: 18, color: Colors.white),
                 ],
               ),
-            ),
-            if (children.isNotEmpty) ...[
+            ), // 子版白卡内嵌在主板色块内部，形成「包裹」归属。
+            if (count > 0) ...[
               const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final c in children)
-                    TagChip(tag: c, onTap: () => onTapTag(c)),
-                ],
+              // 用 Wrap 而不是定高网格：名字要能折行，网格的
+              // childAspectRatio 是死高的，一折行就被裁掉半截。
+              LayoutBuilder(
+                builder: (context, box) {
+                  // 两列：减掉中间 8 的间距再对半。
+                  final tileWidth = (box.maxWidth - 8) / 2;
+                  return Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final c in children)
+                        SizedBox(
+                          width: tileWidth,
+                          child: _ChildTile(
+                            tag: c,
+                            accent: base,
+                            onTap: () => onTapTag(c),
+                            onSubscription: () => onSubscription(c),
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
             ],
           ],
@@ -313,11 +427,6 @@ class _SubscriptionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active = subscription.isActive;
-    // 卡片已回到原版白底，原来那套「白色图标 + 白色半透明底」是给
-    // 彩色色块当背景时用的，放在白卡上等于白字白底、整个消失。
-    // 这里改成跟随主题：激活用主色，未激活用次级前景色。
-    final scheme = Theme.of(context).colorScheme;
-    final fg = active ? scheme.primary : scheme.onSurfaceVariant;
     return Tooltip(
       message: active ? '关注设置：${subscription.label}' : '关注设置',
       child: InkResponse(
@@ -327,15 +436,112 @@ class _SubscriptionButton extends StatelessWidget {
           width: 30,
           height: 30,
           decoration: BoxDecoration(
-            color: active
-                ? scheme.primary.withOpacity(0.12)
-                : scheme.onSurface.withOpacity(0.06),
+            color: Colors.white.withOpacity(active ? 0.28 : 0.14),
             shape: BoxShape.circle,
           ),
           child: Icon(
             active ? subscription.icon : Icons.notifications_none_rounded,
             size: 17,
-            color: fg,
+            color: Colors.white,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ChildTile extends StatelessWidget {
+  const _ChildTile({
+    required this.tag,
+    required this.accent,
+    required this.onTap,
+    required this.onSubscription,
+  });
+
+  final Tag tag;
+  final Color accent;
+  final VoidCallback onTap;
+  final VoidCallback onSubscription;
+
+  @override
+  Widget build(BuildContext context) {
+    // 浅色主题：主板色混白 32%，浅卡 + 深字；
+    // 深色主题：卡片色混主板色 26%，深卡 + 亮字，避免暗界面里一片浅色格子。
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardSurface =
+        Theme.of(context).cardTheme.color ?? Theme.of(context).cardColor;
+    final cardTint = isDark
+        ? Color.lerp(cardSurface, accent, 0.26)!
+        : Color.lerp(Colors.white, accent, 0.32)!;
+    final titleColor =
+        isDark ? const Color(0xFFEAEFEA) : const Color(0xFF26332B);
+    // 图标用子版自己的颜色，不再走项目 logo（logo 和板块色容易撞）。
+    // 深色主题下卡底是深色，官网那些偏暗的子版色会糊掉，提亮一档。
+    final raw = colorFromHex(tag.color, fallback: accent);
+    final dotColor = isDark
+        ? Color.lerp(raw, Colors.white, 0.35)!
+        : Color.lerp(raw, Colors.black, 0.12)!;
+    return Material(
+      color: cardTint,
+      // 不描边：卡片底色已经和主板色块拉开，细边只会显脏。
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        // 长按子版开关注设置；主板上则有一个常驻图标按钮。
+        onLongPress: onSubscription,
+        borderRadius: BorderRadius.circular(11),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(9, 8, 9, 8),
+          // 图标固定在最左一列，所有格子的文字起点一致；
+          // 文字跟在图标后面，放不下就折行。图标与文字整体居中，
+          // 折成两行时图标落在文字块的垂直中线上。
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              // 底色和主板图标一致：白色半透明方块。
+              // 主板压在 saturated 板色上，子版卡压在板色混白的浅卡上，
+              // 同一档白色能同时成立；深色主题下卡片混的是深色，白底
+              // 也会自然变亮，不需要另配一套。
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.18),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(TagIcons.of(tag), size: 17, color: dotColor),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  tag.name,
+                  // 折行而不是省略号：板块名是唯一用来辨认的信息，
+                  // 截成「InkCanvasForClass C…」反而认不出。
+                  softWrap: true,
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.2,
+                    fontWeight: FontWeight.w700,
+                    color: titleColor,
+                  ),
+                ),
+              ),
+              // 忽略 / 隐藏会改变「全部讨论」里出现的内容，给个小角标；
+              // 关注类状态不额外打扰界面。
+              if (tag.subscription == 'hide' ||
+                  tag.subscription == 'ignore') ...[
+                const SizedBox(width: 4),
+                Icon(
+                  tag.subscription == 'hide'
+                      ? Icons.visibility_off_rounded
+                      : Icons.notifications_off_rounded,
+                  size: 13,
+                  color: titleColor.withOpacity(0.5),
+                ),
+              ],
+            ],
           ),
         ),
       ),

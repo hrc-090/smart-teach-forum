@@ -2210,18 +2210,30 @@ class _CodeBlockState extends State<_CodeBlock> {
               ],
             ),
           ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-            child: Text(
-              widget.info.text,
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 13,
-                height: 1.5,
-                color: isDark
-                    ? const Color(0xFFE6E9E6)
-                    : scheme.surface,
+          // 超长代码块限高：不限的话一段几百行的脚本会把整楼撑到十几屏，
+          // 中间没法读、滚动也难定位。上限取视口高度的六成。
+          //
+          // 纵向滚动里再套横向滚动：外层限高管换行后的总高，内层横向滑动
+          // 管长行不换行，两层各管一轴，互不干扰。
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(context).size.height * 0.6,
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Text(
+                  widget.info.text,
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 13,
+                    height: 1.5,
+                    color: isDark
+                        ? const Color(0xFFE6E9E6)
+                        : scheme.surface,
+                  ),
+                ),
               ),
             ),
           ),
