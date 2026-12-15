@@ -100,10 +100,6 @@ class _HtmlContentState extends State<HtmlContent> {
   String _renderKey = '';
   final Map<String, Widget> _htmlCache = {};
 
-  /// 主题签名 → 标签样式表。只保留最近几套配色（切主题、开动态取色
-  /// 时签名会变），旧的直接丢掉，避免长会话里越攒越多。
-  static final Map<String, Map<String, Style>> _styleCaches = {};
-
   void _prepare() {
     if (_preparedFor == widget.html) return;
     _preparedFor = widget.html;
@@ -430,8 +426,7 @@ class _HtmlContentState extends State<HtmlContent> {
       );
     }
   }
-
-
+}
 
 /// 把 HTML 解析成 DOM，再渲染成纵向排列的 Widget。
 ///
@@ -1182,12 +1177,12 @@ class _CumStyle {
 
   _CumStyle bold() => _copy(strong: true);
   _CumStyle italic() => _copy(em: true);
-  _CumStyle under() => _copy(underline: true);
-  _CumStyle lineThrough() => _copy(strike: true);
-  _CumStyle mono() => _copy(code: true);
-  _CumStyle lower() => _copy(sub: true);
-  _CumStyle upper() => _copy(sup: true);
-  _CumStyle quote() => _copy(cite: true);
+  _CumStyle underline() => _copy(underline: true);
+  _CumStyle strike() => _copy(strike: true);
+  _CumStyle code() => _copy(code: true);
+  _CumStyle sub() => _copy(sub: true);
+  _CumStyle sup() => _copy(sup: true);
+  _CumStyle cite() => _copy(cite: true);
 
   _CumStyle withStyle(String? s) => _copy(styleAttr: s);
 
@@ -1335,9 +1330,6 @@ class _TapLinkRecognizer extends TapGestureRecognizer {
     };
   }
 }
-
-}
-
 
 /// 正文的「可选中 + 选中后引用」外壳。
 ///
