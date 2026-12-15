@@ -27,3 +27,21 @@ class _DetailBadge extends StatelessWidget {
     );
   }
 }
+
+/// 已解决小勾。
+///
+/// 官网用 `fas fa-check` 在标题后打一枚勾，不是文字胶囊；这里照做，
+/// 颜色沿用站点的智教绿。
+class _BestAnswerTick extends StatelessWidget {
+  const _BestAnswerTick();
+
+  @override
+  Widget build(BuildContext context) {
+    return Icon(
+      Icons.check_rounded,
+      size: 17,
+      color: AppTokens.solved,
+      semanticLabel: '已解决',
+    );
+  }
+}

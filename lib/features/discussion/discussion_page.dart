@@ -1599,6 +1599,111 @@ class _DiscussionPageState extends State<DiscussionPage> {
     );
   }
 
+  /// 首帖下方那块「最佳回答」。
+  ///
+  /// 官网把被采纳的那层摘出来框在首帖底下，省得提问的人从十几层回复里
+  /// 自己翻。这里照做：带边框的一块，显示作者、时间和正文摘要，点进去
+  /// 跳到对应楼层。
+  Widget _bestAnswerSlot() {
+    final post = _discussion?.bestAnswerPost;
+    if (post == null) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    final author = post.author;
+    // 楼层号可能为空（隐藏楼层）。提到局部非空变量，闭包里才能直接用，
+    // 否则 int? 在闭包内会丢掉类型提升。
+    final floor = post.number ?? 0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 14),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: floor > 0 ? () => _jumpTo(floor) : null,
+          child: Container(
+            decoration: BoxDecoration(
+              color: AppTokens.soft(AppTokens.solved, 0.07),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: AppTokens.soft(AppTokens.solved, 0.35),
+              ),
+            ),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.check_rounded,
+                      size: 15,
+                      color: AppTokens.solved,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '最佳回答',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppTokens.solved,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (floor > 0)
+                      Text(
+                        '$floor 楼',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+                if (author != null) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Text(
+                        author.displayName,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        timeAgo(post.createdAt),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 6),
+                // 正文摘要：只看开头几行，整篇仍要进楼层读。
+                HtmlContent(
+                  html: post.contentHtml,
+                  onUserLink: _openUser,
+                  onFloorLink: _jumpToFloor,
+                  onNeedLogin: _requireLogin,
+                  onImageTap: (urls, index) => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          ImageViewerPage(urls: urls, initialIndex: index),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildFloor(int number) {
     final post = _byNumber[number];
     // 该楼层尚未加载（例如中间有隐藏楼层留下的空档）：占位零高度，
@@ -1663,6 +1768,9 @@ class _DiscussionPageState extends State<DiscussionPage> {
             reactionEmojis: _reactionEmojiMap,
             isOwnPost: _isOwnPost(post),
           ),
+          // 首帖下方框一块最佳回答。官网就是在首帖底下放这么一块，
+          // 点进去到被采纳的那层，不用自己翻。
+          if (number == 1) _bestAnswerSlot(),
         ],
       ),
     );
@@ -1755,7 +1863,9 @@ class _DiscussionPageState extends State<DiscussionPage> {
             .add(const _DetailBadge(text: '板块置顶', color: AppTokens.tagSticky));
       }
       if (d.hasBestAnswer) {
-        badges.add(const _DetailBadge(text: '✓ 已解决', color: AppTokens.solved));
+        // 官网在标题后打一枚小勾表示已解决（扩展里是 fas fa-check），
+        // 不是文字角标。
+        badges.add(const _BestAnswerTick());
       }
       if (d.isLocked) {
         badges.add(const _DetailBadge(text: '已锁定', color: AppTokens.locked));

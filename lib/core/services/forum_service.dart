@@ -184,7 +184,9 @@ class ForumService {
   Future<Discussion> getDiscussion(String id) async {
     final doc = await _api.get('/discussions/$id', query: {
       ..._includeDiscussion,
-      'include': 'user,lastPostedUser,tags,firstPost',
+      // bestAnswerPost 要显式 include，否则只在 relationships 里留一条
+      // 没有 attributes 的引用壳，首帖下方那块最佳回答取不到正文。
+      'include': 'user,lastPostedUser,tags,firstPost,bestAnswerPost',
     });
     return Discussion.fromJson(doc.data!, doc);
   }

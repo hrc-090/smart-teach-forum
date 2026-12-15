@@ -87,18 +87,40 @@ class DiscussionCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                 ],
-                Text(
-                  discussion.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    // 字号与字重回原版 16 / w600：17 + w700 比原版明显更重，
-                    // 一屏标题挤在一起，密集列表里尤其压手。
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    height: 1.35,
-                    color: scheme.onSurface,
-                  ),
+                // 已解决的帖子在标题后面打一枚小勾（官网用 fas fa-check）。
+                // 勾单独占一个位置、贴标题末尾，标题本身仍可折两行；不把
+                // 勾塞进文字流里，否则跨行时勾会跟着最后一行乱跑。
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        discussion.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          // 字号与字重回原版 16 / w600：17 + w700 比原版
+                          // 明显更重，一屏标题挤在一起，密集列表里尤其压手。
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          height: 1.35,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                    ),
+                    if (discussion.hasBestAnswer) ...[
+                      const SizedBox(width: 4),
+                      // 勾对齐首行视觉中线，不跟着标题底部走。
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Icon(
+                          Icons.check_rounded,
+                          size: 16,
+                          color: AppTokens.solved,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
                 // 作者行回到标题下方（原版顺序：标签 → 标题 → 作者）。
                 // 之前把作者提到最顶，标题被挤到中间，整张卡的头重脚轻。
@@ -186,9 +208,6 @@ class DiscussionCard extends StatelessWidget {
 
   List<Widget> _statusBadges() {
     final badges = <Widget>[];
-    if (discussion.hasBestAnswer) {
-      badges.add(const _StatusBadge(text: '✓ 已解决', color: AppTokens.solved));
-    }
     if (discussion.isLocked) {
       badges.add(const _StatusBadge(text: '已锁定', color: AppTokens.locked));
     }

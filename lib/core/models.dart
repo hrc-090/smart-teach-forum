@@ -451,6 +451,20 @@ class Discussion {
   bool get isStickiest => (attributes['isStickiest'] ?? false) == true;
   bool get isTagSticky => (attributes['isTagSticky'] ?? false) == true;
   bool get hasBestAnswer => (attributes['hasBestAnswer'] ?? false) == true;
+
+  /// 被采纳的最佳回答楼层。
+  ///
+  /// 需要请求时带 `include=bestAnswerPost` 才会进 `included`，否则这里
+  /// 只能拿到一条没有 attributes 的引用壳，读不到内容。
+  Post? get bestAnswerPost {
+    final rels = _json['relationships'];
+    if (rels is! Map) return null;
+    final raw = _doc?.ref(rels['bestAnswerPost']);
+    if (raw == null) return null;
+    // 引用壳里没有 attributes，说明没 include，别当成帖子用。
+    if (raw['attributes'] is! Map) return null;
+    return Post.fromJson(raw, _doc!);
+  }
   bool get isLocked => (attributes['isLocked'] ?? false) == true;
   bool get canReply => (attributes['canReply'] ?? false) == true;
 
