@@ -281,7 +281,7 @@ class PostTile extends StatelessWidget {
     final host = outer.findAncestorStateOfType<_DiscussionPageState>();
     if (host == null) return;
     showModalBottomSheet<void>(
-      context: context,
+      context: outer,
       showDragHandle: true,
       isScrollControlled: true,
       builder: (sheetContext) {
