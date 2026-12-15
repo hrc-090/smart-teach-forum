@@ -192,7 +192,7 @@ class SmartTeachApp extends StatelessWidget {
       return PageTransitionsTheme(builders: {
         for (final platform in TargetPlatform.values)
           platform: platform == TargetPlatform.android
-              ? const PredictiveBackPageTransitionsBuilder()
+              ? const _SmoothPredictiveBackBuilder()
               : builder,
       });
     }
@@ -216,5 +216,97 @@ class _FadePageTransitionsBuilder extends PageTransitionsBuilder {
     Widget child,
   ) {
     return FadeTransition(opacity: animation, child: child);
+  }
+}
+
+/// 预测性返回期间持续预约帧的包装。
+///
+/// 官方 [PredictiveBackPageTransitionsBuilder] 的转场本身没问题，卡顿出在
+/// 帧调度上：手指拖动时路由控制器不运行动画，静止的页面要等平台通道把
+/// 新的手势进度推上来才请求绘制，于是被调度成隔帧出图——进度回调接近
+/// 120 Hz，实际只画 60 FPS，观感就是拖不动、发滞。
+///
+/// 这里在拖动期间用 [Ticker] 持续预约下一帧，让绘制节奏跟上手势；提交、
+/// 取消或页面销毁时立刻停掉，不留空转。
+class _SmoothPredictiveBackBuilder extends PageTransitionsBuilder {
+  const _SmoothPredictiveBackBuilder();
+
+  @override
+  Duration get transitionDuration =>
+      const PredictiveBackPageTransitionsBuilder().transitionDuration;
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    return _PredictiveBackFramePump(
+      route: route,
+      child: const PredictiveBackPageTransitionsBuilder().buildTransitions(
+        route,
+        context,
+        animation,
+        secondaryAnimation,
+        child,
+      ),
+    );
+  }
+}
+
+class _PredictiveBackFramePump extends StatefulWidget {
+  const _PredictiveBackFramePump({required this.route, required this.child});
+
+  final PageRoute<dynamic> route;
+  final Widget child;
+
+  @override
+  State<_PredictiveBackFramePump> createState() =>
+      _PredictiveBackFramePumpState();
+}
+
+class _PredictiveBackFramePumpState extends State<_PredictiveBackFramePump>
+    with TickerProviderStateMixin {
+  Ticker? _ticker;
+
+  @override
+  void didUpdateWidget(_PredictiveBackFramePump oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _sync();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  /// 手势进行中就开续约，结束就收。
+  void _sync() {
+    final active = widget.route.popGestureInProgress;
+    if (active && _ticker == null) {
+      final ticker = createTicker((_) {});
+      _ticker = ticker;
+      ticker.start();
+    } else if (!active && _ticker != null) {
+      _ticker!.dispose();
+      _ticker = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker?.dispose();
+    _ticker = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // 转场每帧都会重建这一层，借这个时机同步续约状态。
+    _sync();
+    return widget.child;
   }
 }
