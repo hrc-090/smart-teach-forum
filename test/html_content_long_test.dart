@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_html/flutter_html.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_teach_client/core/utils.dart';
 import 'package:smart_teach_client/widgets/html_content.dart';
@@ -53,7 +52,9 @@ void main() {
       ),
     ));
 
-    final mounted = tester.widgetList(find.byType(Html)).length;
+    // 自绘渲染每段正文最终产出一棵 RichText，用它数「已挂载几段」。
+    // 原来数 flutter_html 的 Html 控件，那个依赖已经删了。
+    final mounted = tester.widgetList(find.byType(RichText)).length;
     expect(chunkCount, greaterThan(2));
     expect(mounted, lessThan(chunkCount),
         reason: '屏幕外的段落不应该在首帧就解析');
@@ -95,13 +96,13 @@ void main() {
       ),
     ));
 
-    final before = tester.widgetList<Html>(find.byType(Html)).toList();
+    final before = tester.widgetList<RichText>(find.byType(RichText)).toList();
     expect(before, isNotEmpty);
 
     await tester.tap(find.textContaining('rebuild'));
     await tester.pump();
 
-    final after = tester.widgetList<Html>(find.byType(Html)).toList();
+    final after = tester.widgetList<RichText>(find.byType(RichText)).toList();
     expect(after.length, before.length);
     for (var i = 0; i < before.length; i++) {
       expect(identical(before[i], after[i]), isTrue,
