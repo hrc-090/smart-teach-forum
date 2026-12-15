@@ -317,21 +317,28 @@ class _DiscussionPageState extends State<DiscussionPage> {
   /// 中间楼层没问题，但锚点是最后一楼时就有问题：它顶在最上面，下方
   /// 只剩一条留白，看不出这是列表末尾，用户以为没跳对位置。
   ///
-  /// 现在分两种：锚点是最后一楼就滚到内容底端（贴底），否则仍然贴顶。
+  /// 现在分三种：
+  /// - 落在第 1 楼：推到最顶端，让页头露出来；
+  /// - 锚点就是全帖最后一层：滚到内容底端（贴底），最后一层完整可见；
+  /// - 其余：锚点贴住视口上沿。
+  ///
+  /// 「是不是最后一层」用 [_totalFloors]（讨论的 lastPostNumber）判断，
+  /// 不是 `_maxNumber`。分段加载一次只取 40 层，`_maxNumber` 只是当前已加载
+  /// 到的最深层，拿它比较会把「段落末尾」误当成「全帖末尾」，跳中间楼层时
+  /// 也会被贴到底，落点看着像跳错了。
   Future<void> _resetScrollToAnchor({bool showHeader = false}) async {
     if (!mounted) return;
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_scroll.hasClients) return;
     final pos = _scroll.position;
-    final bool atTail = !showHeader &&
-        _maxNumber > 0 &&
-        _anchor >= _maxNumber &&
-        !_hasMoreAfter;
+    final total = _totalFloors;
+    final bool atTail =
+        !showHeader && total > 0 && _anchor >= total && !_hasMoreAfter;
     final double want;
     if (showHeader) {
       want = pos.minScrollExtent;
     } else if (atTail) {
-      // 贴底：最后一楼完整落在视口里，下面那条留白正好被吃掉。
+      // 贴底：最后一层完整落在视口里，下面那条留白正好被吃掉。
       want = pos.maxScrollExtent;
     } else {
       want = 0.0;
@@ -632,19 +639,36 @@ class _DiscussionPageState extends State<DiscussionPage> {
 
   /// 计算当前阅读位置。
   ///
-  /// 口径对齐网页端 PostStream.calculatePosition 的 `endNumber`：以**视口
-  /// 底边**为界，取最后一层已经实质可见的楼层。旧实现用「视口中心线」，
-  /// 短帖的最后几层永远够不到中心线，读完了也记不成已读。
+  /// 记录口径以**视口中心线**为界：取顶边已经越过屏幕中线的最深一层，
+  /// 也就是「用户实际看到一半以上」的那一层。以前用视口底边，只要某层
+  /// 刚在屏幕最下面露出一角就会被算作已读，长帖里滑一下能记下好几层，
+  /// 下次进来落点会跑得比实际读到的靠后。
+  ///
+  /// 例外是**已经滚到底**：此时中心线以界会把最后一段永远漏掉（短帖最后
+  /// 一两层可能整片落在中心线以下），所以贴底时直接取最后一层，保证读完
+  /// 就是新读完。
   void _calculatePosition() {
     if (!mounted || !_scroll.hasClients || _byNumber.isEmpty) return;
     final pos = _scroll.position;
     final viewport = pos.context.storageContext.findRenderObject();
     if (viewport is! RenderBox || !viewport.attached) return;
     final viewportTop = viewport.localToGlobal(Offset.zero).dy;
-    final bottomLine = viewportTop + viewport.size.height - 40;
+    final centerLine = viewportTop + viewport.size.height / 2;
+
+    // 贴底判定：已经加载到全帖最后一层，且偏移到达（或非常接近）最大
+    // 滚动量。留 24px 容差，惯性收尾和弹簧回弹都能落进来。
+    //
+    // maxScrollExtent == 0 表示内容不足一屏、根本滚不动，这时整帖都
+    // 可见，等同于已经读到底，否则短帖永远记不上进度。
+    final total = _totalFloors;
+    final bool atContentEnd =
+        total > 0 && _maxNumber >= total && !_hasMoreAfter;
+    final bool atBottom = atContentEnd &&
+        (pos.maxScrollExtent <= 0 ||
+            pos.pixels >= pos.maxScrollExtent - 24);
 
     var topFloor = 0;
-    var bottomFloor = 0;
+    var centerFloor = 0;
     for (final n in _sortedNumbers) {
       final box = _keys[n]?.currentContext?.findRenderObject();
       if (box is! RenderBox || !box.attached || !box.hasSize) continue;
@@ -652,10 +676,13 @@ class _DiscussionPageState extends State<DiscussionPage> {
       if (top <= viewportTop + 1) {
         topFloor = n;
       }
-      if (top <= bottomLine) {
-        bottomFloor = n;
+      if (top <= centerLine) {
+        centerFloor = n;
       }
     }
+
+    // 贴底时用全帖最后一层，普通滚动时用中线那一层。
+    final bottomFloor = atBottom ? total : centerFloor;
 
     if (topFloor > 0 && topFloor != _currentFloor) {
       // 不 setState：楼层变化在滚动时极频繁，重建整页会让每个可见楼层
