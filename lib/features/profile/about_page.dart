@@ -1,12 +1,28 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config.dart';
 import '../../core/logger.dart';
+import '../../core/services/app_state.dart';
+import 'developer_options_page.dart';
 
 /// 「关于」二级界面。
-class AboutPage extends StatelessWidget {
+class AboutPage extends StatefulWidget {
   const AboutPage({Key? key}) : super(key: key);
+
+  @override
+  State<AboutPage> createState() => _AboutPageState();
+}
+
+class _AboutPageState extends State<AboutPage> {
+  /// 连点图标累计次数，够 [_devTapsNeeded] 次解锁开发者选项。
+  ///
+  /// 不写进 SharedPreferences：累计只活在这一次打开「关于」页的时间里，
+  /// 退出重进就清零，避免用户随手点几下日积月累莫名其妙解锁。
+  int _devTaps = 0;
+  static const int _devTapsNeeded = 7;
+  DateTime? _lastDevTapAt;
 
   @override
   Widget build(BuildContext context) {
@@ -19,11 +35,16 @@ class AboutPage extends StatelessWidget {
           Center(
             child: Column(
               children: [
-                CircleAvatar(
-                  radius: 40,
-                  backgroundColor: scheme.primary.withOpacity(0.12),
-                  child: Icon(Icons.forum_outlined,
-                      size: 44, color: scheme.primary),
+                // 图标连点 7 次解锁开发者选项。没有提示、没有进度，
+                // 和 Android 点版本号一样藏在暗处。
+                GestureDetector(
+                  onTap: _onDevTap,
+                  child: CircleAvatar(
+                    radius: 40,
+                    backgroundColor: scheme.primary.withOpacity(0.12),
+                    child: Icon(Icons.forum_outlined,
+                        size: 44, color: scheme.primary),
+                  ),
                 ),
                 const SizedBox(height: 16),
                 const Text(
@@ -79,6 +100,51 @@ class AboutPage extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  /// 连点图标：满 7 次解锁开发者选项并直接进入。
+  ///
+  /// 两次点击间隔超过 2 秒就重新计数，不然用户隔几分钟想起来点一下，
+  /// 迟早会凑够 7 次。已经解锁过的直接进去，不用再点。
+  Future<void> _onDevTap() async {
+    final settings = context.read<SettingsState>();
+    if (settings.developerMode) {
+      _openDeveloperOptions();
+      return;
+    }
+
+    final now = DateTime.now();
+    if (_lastDevTapAt != null &&
+        now.difference(_lastDevTapAt!) > const Duration(seconds: 2)) {
+      _devTaps = 0;
+    }
+    _lastDevTapAt = now;
+    _devTaps++;
+
+    final left = _devTapsNeeded - _devTaps;
+    if (left > 0) {
+      if (left <= 2) {
+        // 只到最后两下才提示，否则一上来就剧透。
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+            content: Text('再点 $left 次可打开开发者选项'),
+            duration: const Duration(milliseconds: 800),
+          ));
+      }
+      return;
+    }
+
+    _devTaps = 0;
+    await settings.setDeveloperMode(true);
+    if (!mounted) return;
+    _openDeveloperOptions();
+  }
+
+  void _openDeveloperOptions() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const DeveloperOptionsPage()),
     );
   }
 

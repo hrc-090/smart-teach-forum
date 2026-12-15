@@ -1599,9 +1599,6 @@ class _DiscussionPageState extends State<DiscussionPage> {
             decoration: BoxDecoration(
               color: AppTokens.soft(AppTokens.solved, 0.07),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: AppTokens.soft(AppTokens.solved, 0.35),
-              ),
             ),
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
             child: Column(

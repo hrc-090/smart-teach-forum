@@ -53,6 +53,13 @@ class AppConfig {
   static const String kToolbarLabels = 'toolbar_labels';
   static const String kShowCheckinBanner = 'show_checkin_banner';
 
+  /// 开发者选项是否已解锁（在「关于本应用」里连点图标 7 次）。
+  static const String kDeveloperMode = 'developer_mode';
+  static const String kDeveloperModeTaps = 'developer_mode_taps';
+
+  /// 液态玻璃底栏开关。只在开发者选项里可改。
+  static const String kLiquidGlass = 'liquid_glass';
+
   /// 开发者模式：签到横幅强制常驻展开态，便于观察版式。
   ///
   /// 只影响自家调试，不改变正常用户看到的形态；关掉即恢复原行为。

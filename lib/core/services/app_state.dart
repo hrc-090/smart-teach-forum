@@ -198,6 +198,8 @@ class SettingsState extends ChangeNotifier {
   CardTagPosition _cardTagPosition = CardTagPosition.bottomRight;
   bool _showCardExcerpt = true;
   bool _showCheckinBanner = true;
+  bool _developerMode = false;
+  bool _liquidGlass = false;
   List<String> _recentSearches = [];
 
   ThemeMode get themeMode => _themeMode;
@@ -222,6 +224,12 @@ class SettingsState extends ChangeNotifier {
   CardTagPosition get cardTagPosition => _cardTagPosition;
   bool get showCardExcerpt => _showCardExcerpt;
   bool get showCheckinBanner => _showCheckinBanner;
+
+  /// 开发者选项是否解锁。在「关于本应用」里连点图标 7 次才置真。
+  bool get developerMode => _developerMode;
+
+  /// 液态玻璃底栏。默认关，只有开发者选项里能开。
+  bool get liquidGlass => _liquidGlass;
   List<String> get recentSearches => List.unmodifiable(_recentSearches);
 
   Future<void> load() async {
@@ -259,6 +267,8 @@ class SettingsState extends ChangeNotifier {
     _showCardExcerpt = prefs.getBool(AppConfig.kShowCardExcerpt) ?? true;
     _showCheckinBanner =
         prefs.getBool(AppConfig.kShowCheckinBanner) ?? true;
+    _developerMode = prefs.getBool(AppConfig.kDeveloperMode) ?? false;
+    _liquidGlass = prefs.getBool(AppConfig.kLiquidGlass) ?? false;
     _recentSearches = prefs.getStringList(AppConfig.kRecentSearches) ?? [];
     notifyListeners();
   }
@@ -360,6 +370,21 @@ class SettingsState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(AppConfig.kShowCheckinBanner, value);
+  }
+
+  /// 解锁开发者选项。只在「关于本应用」里连点图标 7 次后调用。
+  Future<void> setDeveloperMode(bool value) async {
+    _developerMode = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConfig.kDeveloperMode, value);
+  }
+
+  Future<void> setLiquidGlass(bool value) async {
+    _liquidGlass = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConfig.kLiquidGlass, value);
   }
 
   Future<void> addRecentSearch(String query) async {

@@ -567,14 +567,6 @@ class _ProfilePageState extends State<ProfilePage> {
         children: [
           _cardHeader('其他', Icons.more_horiz),
           ListTile(
-            leading: const Icon(Icons.article_outlined),
-            title: const Text('运行日志'),
-            trailing: const Icon(Icons.chevron_right, size: 20),
-            onTap: () => Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => const LogsPage())),
-          ),
-          const Divider(height: 1),
-          ListTile(
             leading: const Icon(Icons.app_settings_alt_outlined),
             title: const Text('关于本应用'),
             trailing: const Icon(Icons.chevron_right, size: 20),
@@ -592,6 +584,19 @@ class _ProfilePageState extends State<ProfilePage> {
               applicationVersion: AppConfig.appVersion,
             ),
           ),
+          if (settings.developerMode) ...[
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.developer_mode_outlined),
+              title: const Text('开发者选项'),
+              subtitle: const Text('液态玻璃、运行日志等调试开关'),
+              trailing: const Icon(Icons.chevron_right, size: 20),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                    builder: (_) => const DeveloperOptionsPage()),
+              ),
+            ),
+          ],
           if (auth.isLoggedIn) ...[
             const Divider(height: 1),
             ListTile(

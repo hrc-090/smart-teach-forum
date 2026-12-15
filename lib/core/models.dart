@@ -450,7 +450,23 @@ class Discussion {
   bool get isSticky => (attributes['isSticky'] ?? false) == true;
   bool get isStickiest => (attributes['isStickiest'] ?? false) == true;
   bool get isTagSticky => (attributes['isTagSticky'] ?? false) == true;
-  bool get hasBestAnswer => (attributes['hasBestAnswer'] ?? false) == true;
+  /// 是否有已采纳的最佳回答。
+  ///
+  /// 这个字段的名字有欺骗性：服务端返回的不是布尔，而是被采纳那楼的
+  /// 帖子 ID（已解决时是 `"48072"` 这样的数字，未解决时是 `false`）。
+  /// 旧实现直接和 `true` 比较，数字永远不等于 true，于是所有已解决的
+  /// 帖子都不显示小勾，详情页也拿不到最佳回答。
+  bool get hasBestAnswer {
+    final v = attributes['hasBestAnswer'];
+    if (v == true) return true;
+    if (v is num) return v > 0;
+    if (v is String) {
+      final n = int.tryParse(v);
+      if (n != null) return n > 0;
+      return v.isNotEmpty && v != 'false';
+    }
+    return false;
+  }
 
   /// 被采纳的最佳回答楼层。
   ///
