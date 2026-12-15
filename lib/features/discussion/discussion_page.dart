@@ -1616,10 +1616,11 @@ class _DiscussionPageState extends State<DiscussionPage> {
               Text(
                 _title,
                 style: TextStyle(
-                  fontSize: 22,
+                  // 详情页标题回原版 21/w700：22 比原版大半档，
+                  // 长标题折行位置跟着变，和原版换行对不上。
+                  fontSize: 21,
                   fontWeight: FontWeight.w700,
                   height: 1.35,
-                  letterSpacing: -0.4,
                   color: scheme.onSurface,
                 ),
               ),
