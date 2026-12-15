@@ -2266,7 +2266,7 @@ class _CodeBlockState extends State<_CodeBlock> {
           // 管长行不换行，两层各管一轴，互不干扰。
           ConstrainedBox(
             constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.6,
+              maxHeight: MediaQuery.of(context).size.height * 0.42,
             ),
             // 竖向手势同时喂给内层与外层：内层到顶/到底后由 _forwardToPage
             // 把余下的位移转给页面，这样代码块卡在屏幕中间时也能继续翻页。
@@ -2274,8 +2274,7 @@ class _CodeBlockState extends State<_CodeBlock> {
               onPointerMove: _forwardToPage,
               child: SingleChildScrollView(
                 controller: _inner,
-                // 左右边距收窄一点，代码不贴边也不至于被边距吃掉太多宽度。
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Text(
