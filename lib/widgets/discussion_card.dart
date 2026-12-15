@@ -18,7 +18,7 @@ class DiscussionCard extends StatelessWidget {
     this.onAuthorTap,
     this.onTagTap,
     this.showTags = true,
-    this.tagPosition = CardTagPosition.afterAuthor,
+    this.tagPosition = CardTagPosition.bottomRight,
     this.showSummary = true,
   }) : super(key: key);
 

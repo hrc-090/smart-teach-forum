@@ -80,6 +80,7 @@ class SmartTeachApp extends StatelessWidget {
       scaffoldBackgroundColor: surface,
       pageTransitionsTheme: _transitions(
         settings.pageTransition,
+        settings.predictiveBack,
       ),
       tabBarTheme: TabBarThemeData(
         // 选中标签与指示条都用主题色，换预设/取色时一起变。
@@ -151,7 +152,10 @@ class SmartTeachApp extends StatelessWidget {
         : Colors.black;
   }
 
-  PageTransitionsTheme _transitions(PageTransitionType type) {
+  PageTransitionsTheme _transitions(
+    PageTransitionType type,
+    bool predictiveBack,
+  ) {
     PageTransitionsBuilder builder;
     switch (type) {
       case PageTransitionType.fadeUpwards:
@@ -174,15 +178,25 @@ class SmartTeachApp extends StatelessWidget {
         break;
     }
 
-    // 预测性返回不再替换转场 builder。
+    // 预测性返回：Android 14+ 从屏幕边缘侧滑时，当前页跟随手指缩放并露出
+    // 下层，松手才真正返回。这个预览必须由 Flutter 自己绘制，清单里的
+    // enableOnBackInvokedCallback 只负责把返回事件交给系统，不够。
     //
-    // PredictiveBackPageTransitionsBuilder 会接管「所有」页面切换动画，
-    // 而不只是侧滑返回的那一帧：用户在设置里选的淡入/缩放/上滑全部失效，
-    // 统一变成它自带的动画，既生硬又比原版卡。侧滑预览本身是由 Android
-    // 清单里的 enableOnBackInvokedCallback 交给系统的，Flutter 在支持的
-    // 版本上会自己接上，不需要在主题层劫持转场。
+    // 只挂 Android：其它平台没有这套手势，挂上去只会覆盖各自的原生转场。
+    // 旧系统上 Flutter 会自行退回普通返回手势，不需要额外做版本判断。
     //
-    // 这里只保留用户选择的转场类型，所有平台一致。
+    // 注意：这个 builder 会接管「所有」页面切换动画，用户在设置里选的
+    // 淡入/缩放/上滑会失效。所以它是可关的——低端机上预览本身也要绘制
+    // 缩放帧，关掉后就是纯普通返回。开关在 设置 → 外观。
+    if (predictiveBack) {
+      return PageTransitionsTheme(builders: {
+        for (final platform in TargetPlatform.values)
+          platform: platform == TargetPlatform.android
+              ? const PredictiveBackPageTransitionsBuilder()
+              : builder,
+      });
+    }
+
     return PageTransitionsTheme(builders: {
       for (final platform in TargetPlatform.values) platform: builder,
     });

@@ -195,7 +195,7 @@ class SettingsState extends ChangeNotifier {
   HapticsLevel _hapticsLevel = HapticsLevel.medium;
   bool _autoCheckUpdate = true;
   bool _showDiscussionTags = true;
-  CardTagPosition _cardTagPosition = CardTagPosition.aboveTitle;
+  CardTagPosition _cardTagPosition = CardTagPosition.bottomRight;
   bool _showCardExcerpt = true;
   bool _showCheckinBanner = true;
   List<String> _recentSearches = [];
@@ -254,7 +254,7 @@ class SettingsState extends ChangeNotifier {
     final tagPos = prefs.getString(AppConfig.kCardTagPosition);
     _cardTagPosition = CardTagPosition.values.firstWhere(
       (e) => e.name == tagPos,
-      orElse: () => CardTagPosition.aboveTitle,
+      orElse: () => CardTagPosition.bottomRight,
     );
     _showCardExcerpt = prefs.getBool(AppConfig.kShowCardExcerpt) ?? true;
     _showCheckinBanner =

@@ -439,7 +439,6 @@ class _ProfilePageState extends State<ProfilePage> {
           SwitchListTile(
             secondary: const Icon(Icons.swipe_right_alt),
             title: const Text('预测性返回'),
-            subtitle: const Text('侧滑时页面跟随手指缩放，提前露出下层（Android 14 起）'),
             value: settings.predictiveBack,
             onChanged: settings.setPredictiveBack,
           ),

@@ -79,6 +79,10 @@ class _DiscussionPageState extends State<DiscussionPage> {
   /// 中心 sliver 的键。`CustomScrollView.center` 必须拿到某个 sliver 的 Key。
   static const Key _centerKey = ValueKey('stream-center');
 
+  /// 列表最末一行（底部悬浮留白）的键。它的下边缘就是整条内容的
+  /// 实际终点，用来反推内容总高度，见 [_applyTailFill]。
+  final GlobalKey _tailBoxKey = GlobalKey();
+
   int _minNumber = 0;
   int _maxNumber = 0;
 
@@ -354,6 +358,15 @@ class _DiscussionPageState extends State<DiscussionPage> {
     }
 
     if (atTail) {
+      // 先滚到反向最远端（整条列表的顶端），让页头和底部留白都进入
+      // 渲染树。不先滚过去的话，它们在视口上方、可能根本没被构建，
+      // 下面的测量会拿不到尺寸。
+      final pos0 = _scroll.position;
+      if (pos0.pixels != pos0.minScrollExtent) {
+        pos0.jumpTo(pos0.minScrollExtent);
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted || !_scroll.hasClients) return;
+      }
       await _applyTailFill();
       if (!mounted || !_scroll.hasClients) return;
     }
@@ -363,9 +376,19 @@ class _DiscussionPageState extends State<DiscussionPage> {
     if (showHeader) {
       want = pos.minScrollExtent;
     } else if (atTail) {
-      // 贴底：最后一层完整落在视口里。上面已经补足留白，这里直接到
-      // 最大滚动量，末层就停在屏幕底部。
-      want = pos.maxScrollExtent;
+      // 贴底要分两种情况，不能只看 maxScrollExtent。
+      //
+      // 列表用 center 锚点把两段 sliver 拼起来：pixels=0 时锚点层贴住
+      // 视口顶部，所以 minScrollExtent 是负的（反向那段的总高度），而
+      // 内容不足一屏时 maxScrollExtent 恒为 0。
+      //
+      // 补过留白（_tailFillHeight>0）说明内容不足一屏，留白位于整条列表
+      // 最顶端；必须滚到 minScrollExtent 把留白拉进视口，楼层才会被压向
+      // 屏幕下方。原先这里写的是 maxScrollExtent，算出来就是 0，
+      // jumpTo(0) 和原来的位置一模一样，等于什么都没做。
+      //
+      // 内容超过一屏时没有留白，此时才该去最大滚动量，让末层停在底部。
+      want = _tailFillHeight > 0 ? pos.minScrollExtent : pos.maxScrollExtent;
     } else {
       want = 0.0;
     }
@@ -378,27 +401,29 @@ class _DiscussionPageState extends State<DiscussionPage> {
 
   /// 末层贴底时，按需在列表顶部补空白，返回是否改动了布局。
   ///
-  /// 量的是「已加载楼层 + 页头 + 底部留白」的真实高度，不是
-  /// `maxScrollExtent`。后者在内容不足一屏时恒为 0，反推不出内容高度，
-  /// 而不足一屏恰恰就是需要补留白的场景。
+  /// 不用把各楼层尺寸加起来：那样会漏掉页头、楼层分隔线和底部悬浮留白，
+  /// 内容被算矮、补的空白过多，末层沉不到底。这里改为实测底部留白盒子的
+  /// 下边缘到视口锚点原点的距离，得到整条内容（含两端附属项）的真实高度。
   Future<bool> _applyTailFill() async {
     final viewport = _scroll.position.context.storageContext.findRenderObject();
     if (viewport is! RenderBox || !viewport.attached) return false;
     final viewportHeight = viewport.size.height;
 
-    // 累加所有已渲染楼层的实际高度。懒加载下视口外的楼层可能还没
-    // 构建，但末层贴底的场景内容本来就不足一屏，全部都已渲染。
-    var contentHeight = 0.0;
-    var seen = 0;
-    for (final n in _sortedNumbers) {
-      final box = _keys[n]?.currentContext?.findRenderObject();
-      if (box is! RenderBox || !box.attached || !box.hasSize) continue;
-      contentHeight += box.size.height;
-      seen++;
+    final pos = _scroll.position;
+    // 已经能滚动，说明内容本来就超过一屏，不需要补空白。
+    if (pos.maxScrollExtent > 0) return false;
+
+    final tailBox = _tailBoxKey.currentContext?.findRenderObject();
+    if (tailBox is! RenderBox || !tailBox.attached || !tailBox.hasSize) {
+      return false;
     }
-    if (seen == 0) return false;
-    // 底部那圈用来避开悬浮按钮的留白也算进内容高度。
-    contentHeight += 72 + MediaQuery.of(context).padding.bottom;
+
+    // 内容总高度 = 底部留白的下边缘相对于整条列表顶端的位置。
+    // 直接换算成全局坐标再减视口顶端，避开 center 锚点导致的反向坐标。
+    final tailBottom = tailBox.localToGlobal(Offset(0, tailBox.size.height)).dy;
+    final viewportTop = viewport.localToGlobal(Offset.zero).dy;
+    final contentHeight = tailBottom - viewportTop;
+    if (contentHeight <= 0) return false;
 
     final gap = viewportHeight - contentHeight;
     if (gap <= 0.5) return false;
@@ -1507,6 +1532,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
         // 给它让出高度，楼层内容才能完整滚到按钮上方。
         SliverToBoxAdapter(
           child: SizedBox(
+            key: _tailBoxKey,
             height: 72 + MediaQuery.of(context).padding.bottom,
           ),
         ),

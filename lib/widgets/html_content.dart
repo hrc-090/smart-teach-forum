@@ -736,6 +736,10 @@ class _DomBlockReader {
     }
     final code = clone.text.replaceAll(RegExp(r'^\n+'), '').trimRight();
     if (code.isEmpty) return const SizedBox.shrink();
+    // 超长代码块限高：不限的话一段几百行的配置/日志会把整楼撑到十几屏，
+    // 中间那些没法读，滚动也难定位。上限取视口高度的六成，够看清结构，
+    // 又不至于把人堵在代码里。
+    final maxHeight = MediaQuery.of(env.buildCtx).size.height * 0.6;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.symmetric(vertical: 8),
@@ -749,18 +753,34 @@ class _DomBlockReader {
             ? Border.all(color: Colors.white.withOpacity(0.10), width: 0.8)
             : null,
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Text(
-          code,
-          style: TextStyle(
-            fontFamily: 'monospace',
-            fontSize: fontSize - 1,
-            height: 1.45,
-            color: isDark ? const Color(0xFFE6E9E6) : scheme.surface,
-          ),
-        ),
-      ),
+      // 限高只对「行数多到超过上限」的代码块生效。
+      //
+      // 不能直接套纵向 SingleChildScrollView：它在无界高度里取不到自身高度
+      // 会报错，而 ConstrainedBox 只给上限、LimitedBox 只在父级无界时才生效
+      // （这里父级是有界 Column），两者都不可靠。代码块内层是横向滚动、
+      // 文字不换行，所以高度就是行数乘以行高，直接按行数判断最稳。
+      child: _codeBox(code, maxHeight),
+    );
+  }
+
+  /// 代码正文：行数在限高内就原样铺开，超了才包一层限高的纵向滚动。
+  Widget _codeBox(String code, double maxHeight) {
+    final style = TextStyle(
+      fontFamily: 'monospace',
+      fontSize: fontSize - 1,
+      height: 1.45,
+      color: isDark ? const Color(0xFFE6E9E6) : scheme.surface,
+    );
+    final content = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Text(code, style: style),
+    );
+    final lines = '\n'.allMatches(code).length + 1;
+    final estimated = lines * (fontSize - 1) * 1.45;
+    if (estimated <= maxHeight) return content;
+    return SizedBox(
+      height: maxHeight,
+      child: SingleChildScrollView(child: content),
     );
   }
 
