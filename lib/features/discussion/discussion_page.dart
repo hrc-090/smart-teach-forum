@@ -101,6 +101,9 @@ class _DiscussionPageState extends State<DiscussionPage> {
   /// 算出，不靠控件测量（SliverList 懒构建，量不到就没有值）。
   double _leadPad = 0;
 
+  /// 正在为「末层贴底」补前文。防止落位重入，也防止滚动预取趁乱插一手。
+  bool _tailFilling = false;
+
   /// 本讨论下是否有未发送的回复草稿。有就在「回复」按钮上方浮一条草稿条。
   bool _hasReplyDraft = false;
   bool _loadingEarlier = false;
@@ -406,21 +409,58 @@ class _DiscussionPageState extends State<DiscussionPage> {
     // 够不够一屏：内容比视口矮就是不够。
     final bool belowFills = contentHeight >= viewport - 1;
 
-    if (!belowFills) {
-      // 不够一屏：在列表最顶端垫一段空白，高度 = 视口 - 内容。
+    if (!belowFills && !showHeader) {
+      // 内容不够一屏，但前面还有楼层：把前文拉下来填满，而不是垫空白。
       //
-      // 垫完后整段内容正好铺满一屏，minScrollExtent 和 maxScrollExtent
-      // 合一，偏移不再能上下跑；末层停在视口底边，上面几层从下往上排，
-      // 「还能再往上滑」也就没了。
-      final double pad = viewport - contentHeight;
-      if ((pad - _leadPad).abs() > 0.5) {
-        setState(() => _leadPad = pad);
-        await WidgetsBinding.instance.endOfFrame;
-        if (!mounted || !_scroll.hasClients) return;
+      // 这里的关键是「向上」到底指什么。上一版理解成在列表顶端垫一段
+      // 空白，把这一条推到下方——结果屏幕上只有孤零零的最后一楼悬在
+      // 底部、上面一大片空，用户立刻指出「不是这种效果」。
+      //
+      // 正确的做法是让上面的楼层依次排进来：#2、#3、#4 从上往下铺满
+      // 一屏，最后一楼自然停在底边。这正是网页端的表现，滑到底看到
+      // 的是一屏连续内容，而不是一条孤楼。
+      //
+      // 所以这里循环加载前文，每轮重新量一次，直到填满一屏或者前面
+      // 真的没有了。轮数设上限，避免异常数据下无休止地打请求。
+      if (_tailFilling) return;
+      _tailFilling = true;
+      try {
+        for (var round = 0; round < 6; round++) {
+          if (!mounted || !_scroll.hasClients) return;
+          if (!_hasMoreBefore) break;
+          final p = _scroll.position;
+          final h = p.viewportDimension +
+              p.maxScrollExtent -
+              p.minScrollExtent -
+              _leadPad;
+          if (h >= p.viewportDimension - 1) break;
+          await _loadEarlier();
+          if (!mounted) return;
+          await WidgetsBinding.instance.endOfFrame;
+        }
+      } finally {
+        _tailFilling = false;
       }
-      final p2 = _scroll.position;
-      final double t = p2.minScrollExtent;
-      if (p2.pixels != t) p2.jumpTo(t);
+      if (!mounted || !_scroll.hasClients) return;
+
+      // 填完还不足一屏：说明前面已经没有了，整帖就这么点内容。
+      // 这时才垫一段空白把内容压到底部，让末层停在下边。
+      final p3 = _scroll.position;
+      final double h3 = p3.viewportDimension +
+          p3.maxScrollExtent -
+          p3.minScrollExtent -
+          _leadPad;
+      if (h3 < p3.viewportDimension - 1) {
+        final double pad = p3.viewportDimension - h3;
+        if ((pad - _leadPad).abs() > 0.5) {
+          setState(() => _leadPad = pad);
+          await WidgetsBinding.instance.endOfFrame;
+          if (!mounted || !_scroll.hasClients) return;
+        }
+      }
+      final p4 = _scroll.position;
+      final double t = p4.minScrollExtent;
+      if (p4.pixels != t) p4.jumpTo(t);
       _lastPixels = t;
       return;
     }
@@ -613,6 +653,8 @@ class _DiscussionPageState extends State<DiscussionPage> {
     if (_loading || _loadingEarlier || !_hasMoreBefore || _byNumber.isEmpty) {
       return;
     }
+    // 补前文期间放行：贴底那轮要靠它把楼层拉下来。对外面按住的场景
+    // （用户滚动到顶自动加载）仍旧走正常路径。
     final from = _minNumber;
     if (from <= 1) {
       if (mounted) setState(() => _hasMoreBefore = false);
@@ -720,6 +762,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
     // 又跑回顶上。这里直接跳过。
     if (_hasMoreBefore &&
         _leadPad == 0 &&
+        !_tailFilling &&
         _anchored &&
         !_loadingEarlier &&
         !_loading &&
