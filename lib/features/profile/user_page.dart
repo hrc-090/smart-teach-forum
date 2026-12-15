@@ -334,13 +334,14 @@ class _UserPageState extends State<UserPage>
                 bottom: TabBar(
                   controller: _tab,
                   isScrollable: true,
-                  // Flutter 3.13 起，isScrollable 的默认对齐从 start 改成了
-                  // startOffset，会在第一个标签左边再多插一段 52 逻辑像素的
-                  // 空白，整排标签跟着右移。原版（3.0.5）没有这段偏移，
-                  // 这里显式钉回 start，恢复原来的左右间隔。
-                  tabAlignment: TabAlignment.start,
-                  // 标签间距钉死成原版的 16：不依赖各版本 kTabLabelPadding
-                  // 的默认值，两版之间若调整过这个常量，排布就会整体走样。
+                  // 整排标签在可用宽度内居中，恢复原版排布。
+                  // Flutter 3.13 起 isScrollable 的默认对齐从 start 改成了
+                  // startOffset（额外插 52 逻辑像素），早先钉 start 只是把
+                  // 偏移去掉，整排仍然贴左；原版是居中。
+                  tabAlignment: TabAlignment.center,
+                  // 每个标签左右内距固定 16，保证各选项内距完全一致；
+                  // 不依赖各版本 kTabLabelPadding 的默认值，避免升级后
+                  // 排布整体走样。
                   labelPadding: const EdgeInsets.symmetric(horizontal: 16),
                   // 展开和收起压的底色不一样，必须分开取色：
                   // - 展开：标签栏落在头图底部的留白区，那里是
