@@ -16,7 +16,7 @@ import 'about_page.dart';
 import 'account_security_page.dart';
 import 'edit_profile_page.dart';
 import 'ignored_users_page.dart';
-import 'logs_page.dart';
+import 'developer_options_page.dart';
 import 'user_page.dart';
 import '../../core/logger.dart';
 
