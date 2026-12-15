@@ -320,6 +320,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
             decoration: const InputDecoration(
               labelText: '状态表情 (Emoji)',
               hintText: '如 😆',
+              // 输入框保留方框边线（原版如此）：这是输入区域的可视边界，
+              // 去掉后只剩一条下划线，和原版对比明显不是同一套控件。
+              border: OutlineInputBorder(),
               counterText: '',
             ),
           ),
@@ -357,6 +360,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
             decoration: const InputDecoration(
               labelText: '状态文字',
               hintText: '最近在做什么？',
+              border: OutlineInputBorder(),
               alignLabelWithHint: true,
             ),
           ),
