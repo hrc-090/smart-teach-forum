@@ -406,78 +406,42 @@ class _DiscussionPageState extends State<DiscussionPage> {
       return;
     }
 
-    // 够不够一屏：内容比视口矮就是不够。
-    final bool belowFills = contentHeight >= viewport - 1;
+    // 够不够一屏，只看一件事：能不能滚。
+    //
+    // 前两版都在猜「内容有多高」：一次用楼层 RenderBox（懒构建时量不到），
+    // 一次用 viewport + max - min（滚不动时该式恒等于视口高，把「不够一屏」
+    // 算成「正好一屏」，于是永远走不到填充分支）。日志已证明四层全在内存里
+    // （hasMoreBefore=false），问题是它们被居中锚点排到了视口上方。
+    //
+    // 能滚就说明内容超出一屏，滚不动就是不超过一屏——这是 ScrollPosition
+    // 布局时算出的既成事实，不需要任何估算。
+    final bool canScroll = pos.maxScrollExtent - pos.minScrollExtent > 0.5;
 
-    if (!belowFills && !showHeader) {
-      // 内容不够一屏，但前面还有楼层：把前文拉下来填满，而不是垫空白。
-      //
-      // 这里的关键是「向上」到底指什么。上一版理解成在列表顶端垫一段
-      // 空白，把这一条推到下方——结果屏幕上只有孤零零的最后一楼悬在
-      // 底部、上面一大片空，用户立刻指出「不是这种效果」。
-      //
-      // 正确的做法是让上面的楼层依次排进来：#2、#3、#4 从上往下铺满
-      // 一屏，最后一楼自然停在底边。这正是网页端的表现，滑到底看到
-      // 的是一屏连续内容，而不是一条孤楼。
-      //
-      // 所以这里循环加载前文，每轮重新量一次，直到填满一屏或者前面
-      // 真的没有了。轮数设上限，避免异常数据下无休止地打请求。
-      if (_tailFilling) return;
-      _tailFilling = true;
-      try {
-        for (var round = 0; round < 6; round++) {
-          if (!mounted || !_scroll.hasClients) return;
-          if (!_hasMoreBefore) break;
-          final p = _scroll.position;
-          final h = p.viewportDimension +
-              p.maxScrollExtent -
-              p.minScrollExtent -
-              _leadPad;
-          if (h >= p.viewportDimension - 1) break;
-          await _loadEarlier();
-          if (!mounted) return;
-          await WidgetsBinding.instance.endOfFrame;
-        }
-      } finally {
-        _tailFilling = false;
-      }
-      if (!mounted || !_scroll.hasClients) return;
-
-      // 填完还不足一屏：说明前面已经没有了，整帖就这么点内容。
-      // 这时才垫一段空白把内容压到底部，让末层停在下边。
-      final p3 = _scroll.position;
-      final double h3 = p3.viewportDimension +
-          p3.maxScrollExtent -
-          p3.minScrollExtent -
-          _leadPad;
-      if (h3 < p3.viewportDimension - 1) {
-        final double pad = p3.viewportDimension - h3;
-        if ((pad - _leadPad).abs() > 0.5) {
-          setState(() => _leadPad = pad);
-          await WidgetsBinding.instance.endOfFrame;
-          if (!mounted || !_scroll.hasClients) return;
-        }
-      }
-      final p4 = _scroll.position;
-      final double t = p4.minScrollExtent;
-      if (p4.pixels != t) p4.jumpTo(t);
-      _lastPixels = t;
-      return;
-    }
-
-    // 够一屏：撤掉之前可能垫过的空白，再按原规则落位。
+    // 不再垫任何空白。居中锚点布局里楼层本就分布在偏移两侧，垫高只会
+    // 制造一片假空白（就是「只有末楼悬在底部」那种画面）。
     if (_leadPad != 0) {
       setState(() => _leadPad = 0);
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted || !_scroll.hasClients) return;
     }
+
     final p2 = _scroll.position;
-    final double want = atTail ? p2.maxScrollExtent : 0.0;
+    final double want;
+    if (!canScroll) {
+      // 内容不超过一屏：把 #1 贴到顶部，后面楼层顺排，末层自然落底。
+      want = p2.minScrollExtent;
+    } else if (atTail) {
+      // 超过一屏且锚点已在末尾：贴底，让末层露在底部。
+      want = p2.maxScrollExtent;
+    } else {
+      // 中间楼层：锚点贴顶。
+      want = 0.0;
+    }
+
     final target = want.clamp(p2.minScrollExtent, p2.maxScrollExtent);
     if (p2.pixels != target) {
       p2.jumpTo(target);
     }
-    _lastPixels = target;
   }
 
   /// 静默刷新：只更新讨论元信息、就地替换同号楼层，绝不重建列表。

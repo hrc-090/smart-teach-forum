@@ -16,7 +16,6 @@ import 'about_page.dart';
 import 'account_security_page.dart';
 import 'edit_profile_page.dart';
 import 'ignored_users_page.dart';
-import 'developer_options_page.dart';
 import 'user_page.dart';
 import '../../core/logger.dart';
 
@@ -584,19 +583,6 @@ class _ProfilePageState extends State<ProfilePage> {
               applicationVersion: AppConfig.appVersion,
             ),
           ),
-          if (settings.developerMode) ...[
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.developer_mode_outlined),
-              title: const Text('开发者选项'),
-              subtitle: const Text('液态玻璃、运行日志等调试开关'),
-              trailing: const Icon(Icons.chevron_right, size: 20),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                    builder: (_) => const DeveloperOptionsPage()),
-              ),
-            ),
-          ],
           if (auth.isLoggedIn) ...[
             const Divider(height: 1),
             ListTile(
