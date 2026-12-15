@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'tag_mention_chip.dart';
@@ -359,7 +360,7 @@ class _HtmlContentState extends State<HtmlContent> {
     BuildContext context,
     String? url,
     List<String> imageUrls, {
-    Map<String, String>? attributes,
+    Map<Object, String>? attributes,
     dom.Element? element,
   }) async {
     if (url == null || url.isEmpty) return;
@@ -925,19 +926,19 @@ class _DomBlockReader {
       case 'i':
         return _wrap(el, inherited.italic());
       case 'u':
-        return _wrap(el, inherited.underline());
+        return _wrap(el, inherited.addUnderline());
       case 'del':
       case 's':
       case 'strike':
-        return _wrap(el, inherited.strike());
+        return _wrap(el, inherited.addStrike());
       case 'code':
-        return _wrap(el, inherited.code());
+        return _wrap(el, inherited.addCode());
       case 'sub':
-        return _wrap(el, inherited.sub());
+        return _wrap(el, inherited.addSub());
       case 'sup':
-        return _wrap(el, inherited.sup());
+        return _wrap(el, inherited.addSup());
       case 'cite':
-        return _wrap(el, inherited.cite());
+        return _wrap(el, inherited.addCite());
       case 'span':
         final chip = _tagChip(el, inherited);
         if (chip != null) return chip;
@@ -1177,12 +1178,12 @@ class _CumStyle {
 
   _CumStyle bold() => _copy(strong: true);
   _CumStyle italic() => _copy(em: true);
-  _CumStyle underline() => _copy(underline: true);
-  _CumStyle strike() => _copy(strike: true);
-  _CumStyle code() => _copy(code: true);
-  _CumStyle sub() => _copy(sub: true);
-  _CumStyle sup() => _copy(sup: true);
-  _CumStyle cite() => _copy(cite: true);
+  _CumStyle addUnderline() => _copy(underline: true);
+  _CumStyle addStrike() => _copy(strike: true);
+  _CumStyle addCode() => _copy(code: true);
+  _CumStyle addSub() => _copy(sub: true);
+  _CumStyle addSup() => _copy(sup: true);
+  _CumStyle addCite() => _copy(cite: true);
 
   _CumStyle withStyle(String? s) => _copy(styleAttr: s);
 
@@ -1229,7 +1230,9 @@ class _CumStyle {
     if (strong) style = style.merge(const TextStyle(fontWeight: FontWeight.bold));
     if (em) style = style.merge(const TextStyle(fontStyle: FontStyle.italic));
     if (underline) {
-      style = style.merge(const TextStyle(textDecoration: TextDecoration.underline));
+      style = style.merge(
+        const TextStyle(decoration: TextDecoration.underline),
+      );
     }
     if (strike) {
       style = style.merge(TextStyle(

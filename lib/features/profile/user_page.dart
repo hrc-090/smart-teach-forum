@@ -387,7 +387,7 @@ class _UserPageState extends State<UserPage>
                       ),
                       // 去掉 Material 默认的水波纹、胶囊底色和点击高亮。
                       splashFactory: NoSplash.splashFactory,
-                      overlayColor: MaterialStateProperty.all(
+                      overlayColor: WidgetStateProperty.all(
                         Colors.transparent,
                       ),
                       enableFeedback: false,
@@ -975,7 +975,7 @@ class _RoundUnderline extends Decoration {
       _RoundUnderlinePainter(this);
 
   @override
-  EdgeInsetsGeometry? get padding => EdgeInsets.zero;
+  EdgeInsetsGeometry get padding => EdgeInsets.zero;
 
   @override
   bool operator ==(Object other) =>
