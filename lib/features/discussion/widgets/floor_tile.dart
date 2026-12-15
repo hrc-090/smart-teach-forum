@@ -153,11 +153,9 @@ class PostTile extends StatelessWidget {
                       style: TextStyle(
                           fontSize: 13, color: scheme.onSurfaceVariant),
                     ),
-                    if (onEdit != null ||
-                        onEditHistory != null ||
-                        onDelete != null ||
-                        onReport != null)
-                      _floorMenu(scheme),
+                    // 菜单里现在固定有「复制链接」，任何楼层都要给入口，
+                    // 不能再按「有没有编辑/删除权限」决定显不显示。
+                    _floorMenu(scheme),
                   ],
                 ),
                 if (post.warnings.isNotEmpty) ...[
@@ -210,15 +208,6 @@ class PostTile extends StatelessWidget {
                       onPressed: onReply,
                       icon: const Icon(Icons.reply, size: 16),
                       label: const Text('回复'),
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: onCopyLink,
-                      icon: const Icon(Icons.link, size: 16),
-                      label: const Text('复制'),
                       style: TextButton.styleFrom(
                         visualDensity: VisualDensity.compact,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -312,17 +301,30 @@ class PostTile extends StatelessWidget {
   /// 楼层右上角的「更多」菜单：编辑 / 编辑记录 / 举报 / 删除。
   Widget _floorMenu(ColorScheme scheme) {
     return PopupMenuButton<String>(
-      icon: Icon(Icons.more_horiz, size: 18, color: scheme.onSurfaceVariant),
+      icon: Icon(Icons.more_vert, size: 18, color: scheme.onSurfaceVariant),
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
       tooltip: '楼层操作',
       onSelected: (v) {
+        if (v == 'copy') onCopyLink();
         if (v == 'edit') onEdit?.call();
         if (v == 'history') onEditHistory?.call();
         if (v == 'delete') onDelete?.call();
         if (v == 'report') onReport?.call();
       },
       itemBuilder: (_) => [
+        // 复制楼层链接收到这里：它不像回复、表情那样高频，摆在下方
+        // 操作条上白占一段宽度，长楼层里还要多滚一屏才看得到。
+        PopupMenuItem<String>(
+          value: 'copy',
+          child: Row(
+            children: const [
+              Icon(Icons.link, size: 19),
+              SizedBox(width: 10),
+              Text('复制链接'),
+            ],
+          ),
+        ),
         if (onEdit != null)
           PopupMenuItem<String>(
             value: 'edit',
