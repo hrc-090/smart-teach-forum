@@ -231,7 +231,14 @@ class _NotificationsPageState extends State<NotificationsPage>
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: barColor,
-        border: Border(bottom: BorderSide(color: scheme.outline.withOpacity(0.1))),
+        // 用主题分割色而不是 outline 的低透明度：outline 偏蓝、近黑，
+        // 和评论区那条细线的色相不同，同一屏出现两种灰会看出差别。
+        border: Border(
+          bottom: BorderSide(
+            color: Theme.of(context).dividerColor,
+            width: 0.6,
+          ),
+        ),
       ),
       child: Row(
         children: [
@@ -416,7 +423,9 @@ class _NotificationTile extends StatelessWidget {
     return InkWell(
       onTap: () => onOpen(item),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+        // 行高回原版的 12：之前是 13，整页每个通知条目都多出 1，
+        // 一屏能看到的条数比原版少，密度对不上。
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         color: isRead ? null : scheme.primary.withOpacity(unreadTint),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
