@@ -93,6 +93,14 @@ class _DiscussionPageState extends State<DiscussionPage> {
   /// 它还停在顶部，直接显示就是「闪一下再跳到底」。
   bool _bootstrapHiding = false;
 
+  /// 锚点之后可滚距离不够一屏时，在正向 sliver 尾部补的高度。
+  ///
+  /// 补这段的目的不是留白装饰，而是把「最后一层」压到视口底部：内容
+  /// 不满一屏时本来就滚不动，只有往下垫东西才能让末层停在下边、上面的
+  /// 楼层从底部往上排。落位算完就固定，滚动过程中不再变，所以不会出现
+  /// 「边滚边改高度」的抖动。
+  double _tailPad = 0;
+
   /// 本讨论下是否有未发送的回复草稿。有就在「回复」按钮上方浮一条草稿条。
   bool _hasReplyDraft = false;
   bool _loadingEarlier = false;
@@ -373,40 +381,78 @@ class _DiscussionPageState extends State<DiscussionPage> {
         _anchor >= _maxNumber &&
         !_hasMoreAfter;
 
-    final pos = _scroll.position;
-
-    // 锚点后面到底还有没有一屏可读。
+    // 落位只有两种，判据是「从这一层往下，内容够不够一屏」：
     //
-    // 这是整个落位最容易出错的地方：`maxScrollExtent` 在内容不满一屏时
-    // 等于 0，而这里的 0 代表「锚点楼层贴住视口顶边」，不代表「滚动到
-    // 内容底端」。二者在满一屏的帖子里恰好重合，所以一直没暴露；一旦
-    // 恢复进度的楼层已经是全帖末尾、且整帖内容装不满一屏，0 就只剩下
-    // 「把最后一层顶到最上面」这一个含义，下面必然空一大片——这就是
-    // 「最后一条帖子跑到屏幕最上面」的真正来由，不是哪里多补了空白。
-    final bool tailHasRoom = pos.maxScrollExtent > 0;
-
-    final double want;
-    if (showHeader) {
-      want = pos.minScrollExtent;
-    } else if (atTail && tailHasRoom) {
-      // 末层落位就是滚到内容底端，不补任何空白。
-      //
-      // 之前这里在列表顶端补一段留白、再把 pixels 拉到 minScrollExtent，
-      // 想把末层「压」到屏幕下方。结果留白算多算少都会让最后一条帖子
-      // 跑到屏幕最上面，下面空一大片，正是「最后一条帖子跑到最顶」的根源。
-      // 直接贴底，末层就停在视口底部，不依赖任何测量。
-      want = pos.maxScrollExtent;
-    } else if (atTail) {
-      // 锚点在末尾、但后面已经没东西可滚：整帖内容装不满一屏。
-      //
-      // 这时「贴底」和「贴顶」是同一个位置，照贴底处理就会把最后一层
-      // 顶到屏幕最上方。退回本段内容起点，页头、第 1 楼、第 2 楼从上往
-      // 下依次排开，和第一次点进来看到的一模一样——两楼的小帖本来就该
-      // 这么显示，剩下那点空白落在末尾，符合「已经看完了」的直觉。
-      want = pos.minScrollExtent;
-    } else {
-      want = 0.0;
+    // - 够一屏：贴顶（或落到末尾时贴底），跟正常浏览一致；
+    // - 不够一屏：把内容整体沉到底部，从下往上排，绝不把这一层顶到最上面。
+    //
+    // 之所以必须实测而不能只看 maxScrollExtent：这套居中锚点布局里偏移 0
+    // 的语义是「锚点层贴住视口顶边」，内容不满一屏时 maxScrollExtent 正是
+    // 0，此时「贴底」和「贴顶」是同一个位置——旧实现照贴底处理，等于把
+    // 最后一层顶到屏幕最上方，下面空一大片，这正是用户报的现象。
+    //
+    // 实测办法：锚点层顶边在视口坐标里的位置，就是它到内容末尾的可见高度
+    // 之外的起点；末层底边减去锚点顶边，就是「锚点往下」的真实内容高度。
+    // 拿它和视口高度比，够不够一屏一目了然。
+    double belowHeight = -1;
+    final anchorBox = _keys[_anchor]?.currentContext?.findRenderObject();
+    final tailBox = _keys[_maxNumber]?.currentContext?.findRenderObject();
+    if (anchorBox is RenderBox &&
+        anchorBox.attached &&
+        anchorBox.hasSize &&
+        tailBox is RenderBox &&
+        tailBox.attached &&
+        tailBox.hasSize) {
+      final anchorTop = anchorBox.localToGlobal(Offset.zero).dy;
+      final tailBottom =
+          tailBox.localToGlobal(Offset.zero).dy + tailBox.size.height;
+      belowHeight = tailBottom - anchorTop;
     }
+
+    final double viewport = _scroll.position.viewportDimension;
+    // 量不到（楼层还没建出来）时按「够一屏」处理，宁可贴顶也不要瞎垫。
+    final bool belowFills =
+        belowHeight < 0 || belowHeight >= viewport - 1;
+
+    if (showHeader || (belowFills && _tailPad != 0)) {
+      // 需要撤掉之前补的高度：不撤的话列表会多出一段空白。
+      if (_tailPad != 0) {
+        setState(() => _tailPad = 0);
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted || !_scroll.hasClients) return;
+      }
+    }
+
+    if (showHeader) {
+      final pos = _scroll.position;
+      final t = pos.minScrollExtent;
+      if (pos.pixels != t) pos.jumpTo(t);
+      _lastPixels = t;
+      return;
+    }
+
+    if (!belowFills) {
+      // 内容不够一屏：垫一段尾部高度，把锚点以来的内容压到视口底部。
+      //
+      // 垫的量 = 一屏 - 内容高度。垫完后 maxScrollExtent 增加同样的量，
+      // 滚到最大偏移就正好让最后一层贴住视口底边，上面几层从下往上排。
+      // 量是算出来的，不是估的，所以不会再出现「最后一层跑到最上面」。
+      final double pad = _tailPad > 0 ? _tailPad : (viewport - belowHeight);
+      if ((pad - _tailPad).abs() > 0.5) {
+        setState(() => _tailPad = pad);
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted || !_scroll.hasClients) return;
+      }
+      final pos = _scroll.position;
+      final t = pos.maxScrollExtent;
+      if (pos.pixels != t) pos.jumpTo(t);
+      _lastPixels = t;
+      return;
+    }
+
+    // 够一屏：落在末尾就贴底，其余贴顶。
+    final pos = _scroll.position;
+    final double want = atTail ? pos.maxScrollExtent : 0.0;
     final target = want.clamp(pos.minScrollExtent, pos.maxScrollExtent);
     if (pos.pixels != target) {
       pos.jumpTo(target);
@@ -1511,6 +1557,12 @@ class _DiscussionPageState extends State<DiscussionPage> {
             childCount: forwardCount + 1,
           ),
         ),
+        // 内容不满一屏时垫的高度，把锚点以来的内容压到视口底部。
+        // 落位算好后固定，滚动中不再变化。
+        if (_tailPad > 0)
+          SliverToBoxAdapter(
+            child: SizedBox(key: const ValueKey('tail-pad'), height: _tailPad),
+          ),
         // 底部留白：右下角那个「回复」悬浮按钮会盖住最后一楼，
         // 给它让出高度，楼层内容才能完整滚到按钮上方。
         SliverToBoxAdapter(
