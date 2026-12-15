@@ -1297,6 +1297,68 @@ String stripHtmlScripts(String html) {
       );
 }
 
+/// 按顶层块级元素把一段 HTML 切成若干独立片段。
+///
+/// 为什么必须切：flutter_html 3.0 把整棵树摊平成一棵 InlineSpan 树，
+/// 块级元素在里面被降级成 WidgetSpan 塞进同一个 RichText。同一层出现
+/// 多个块级兄弟时，这些 WidgetSpan 会在同一行里互相压印，表现为正文
+/// 文字叠在一起、行距塌陷 —— 补 Style.display 修不了，那是渲染架构决定
+/// 的。切开之后每个片段只剩一个顶层块，块与块之间的换行由外层 Column
+/// 保证，不再依赖 RichText 的行内排版。
+///
+/// 只在栈深度为 0 处下刀，保证不切断嵌套结构；一对标签中间的纯文本
+/// 也单独成片，避免和相邻块粘连。无可见内容的碎片直接丢弃。
+List<String> splitTopLevelBlocks(String html) {
+  final tagRe = RegExp(r'<(/)?([a-zA-Z][\w:-]*)([^>]*?)(/)?>');
+  final out = <String>[];
+  var depth = 0;
+  var lastCut = 0;
+
+  void cut(int end) {
+    if (end <= lastCut) return;
+    final piece = html.substring(lastCut, end);
+    if (piece.trim().isNotEmpty) out.add(piece);
+    lastCut = end;
+  }
+
+  for (final m in tagRe.allMatches(html)) {
+    final closing = (m.group(1) ?? '') == '/';
+    final name = (m.group(2) ?? '').toLowerCase();
+    final selfClosing =
+        (m.group(4) ?? '') == '/' || _kHtmlVoidTags.contains(name);
+
+    if (selfClosing || !_kHtmlContainers.contains(name)) {
+      // 非容器标签（含 br/img/hr）不影响配对计数。
+      // 但顶层自闭合块（hr）应当自己成片。
+      if (depth == 0 && _kHtmlVoidBlocks.contains(name)) {
+        cut(m.start);
+        cut(m.end);
+      }
+      continue;
+    }
+
+    if (!closing) {
+      if (depth == 0) cut(m.start);
+      depth++;
+      continue;
+    }
+
+    depth--;
+    if (depth < 0) {
+      // 标签配不上（论坛里偶有残缺 HTML），整段原样交出，别切坏。
+      return [html];
+    }
+    if (depth == 0) cut(m.end);
+  }
+
+  if (depth != 0) return [html];
+  cut(html.length);
+  return out.isEmpty ? [html] : out;
+}
+
+/// 顶层出现时单独成片的空元素。
+const Set<String> _kHtmlVoidBlocks = {'hr'};
+
 List<String> splitLongHtml(String html, {int chunkSize = 2400}) {
   if (html.length <= chunkSize) return [html];
 

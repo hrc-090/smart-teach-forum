@@ -253,33 +253,38 @@ class _HtmlContentState extends State<HtmlContent> {
     );
   }
 
-  /// 普通 HTML 段：超过阈值就按顶层块级元素切开，首段立即渲染，
-  /// 其余滚到屏幕附近再解析。
+  /// 普通 HTML 段：按顶层块级元素切开，一块一个控件。
   ///
-  /// 两三万字的长文一次性丢给 flutter_html，首屏必须等整篇解析完才画得出
-  /// 第一行；切开之后首屏只解析前面几段，后面跟着滚动进度逐段补齐。
+  /// 切分不是可选的优化，而是正确性前提：flutter_html 3.0 把整棵树摊平成
+  /// 一棵 InlineSpan 树，块级元素被降级成 WidgetSpan 塞进同一个 RichText，
+  /// 同层多个块级兄弟会在同一行里互相压印，正文文字叠成一片。切到「一个
+  /// 片段只含一个顶层块」之后，块间换行由外层 Column 保证。
+  ///
+  /// 首块立即渲染，其余用 [_LazyMount] 等滚到屏幕附近再解析，长文首屏
+  /// 不用等整篇解析完。
   List<Widget> _textBlocks(
     BuildContext context,
     String segment,
     List<String> imageUrls,
     double width,
   ) {
-    final chunks = splitLongHtml(segment);
-    if (chunks.length == 1) {
-      return [
-        _htmlWidget(context, chunks.first, imageUrls, selectable: true),
-      ];
+    final blocks = splitTopLevelBlocks(segment);
+    // 一块一个控件：这是消除重叠的关键，不能为了省控件再把多个块合并
+    // 回同一个 Html —— 那等于把问题原样搬回来。
+    final out = <Widget>[];
+    for (var i = 0; i < blocks.length; i++) {
+      final piece = blocks[i];
+      if (i == 0) {
+        out.add(_htmlWidget(context, piece, imageUrls, selectable: true));
+      } else {
+        out.add(_LazyMount(
+          key: ValueKey('lazy-block:${segment.hashCode}:$i'),
+          estimatedHeight: _estimateTextHeight(piece, width),
+          child: _htmlWidget(context, piece, imageUrls, selectable: true),
+        ));
+      }
     }
-    return [
-      _htmlWidget(context, chunks.first, imageUrls, selectable: true),
-      for (var i = 1; i < chunks.length; i++)
-        _LazyMount(
-          key: ValueKey('lazy-text:${segment.hashCode}:$i'),
-          estimatedHeight: _estimateTextHeight(chunks[i], width),
-          child:
-              _htmlWidget(context, chunks[i], imageUrls, selectable: true),
-        ),
-    ];
+    return out;
   }
 
   Widget _htmlWidget(

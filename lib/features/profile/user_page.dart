@@ -347,9 +347,12 @@ class _UserPageState extends State<UserPage>
                   // tab（整格宽），选中项会顶出一条比文字长很多的横线，
                   // 和标签宽度对不上。改成 label 后线宽跟着文字走。
                   indicatorSize: TabBarIndicatorSize.label,
-                  // 标签栏整体加高：默认行高 46 偏紧，加一点垂直留白，
-                  // 下划线离文字远一些，指按目标也更大。
-                  labelPadding: const EdgeInsets.symmetric(vertical: 8),
+                  // 上下内距分开设：下划线的高度只跟底部内距有关。
+                  // 下面留 6，线就在字下方空出一小段、贴着标签栏底边，
+                  // 正是截图里的距离；上下都写 8 会把线顶得离字太远。
+                  // 横向保持 0：等宽模式下每格本来就居中，再加横向内距
+                  // 只会让选中项的线比文字更宽。
+                  labelPadding: const EdgeInsets.only(top: 8, bottom: 6),
                   // 展开和收起压的底色不一样，必须分开取色：
                   // - 展开：标签栏落在头图底部的留白区，那里是
                   //   `_buildHeaderBackground` 的 ColoredBox(surface)，
