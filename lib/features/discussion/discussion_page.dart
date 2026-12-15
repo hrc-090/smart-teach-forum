@@ -136,6 +136,9 @@ class _DiscussionPageState extends State<DiscussionPage> {
 
   /// 上一次的滚动偏移，仅用于诊断日志。
   double _lastPixels = 0;
+  /// 上一次记录的滚动范围，用来只记「范围变了」的日志。
+  double _lastMinExtent = 0;
+  double _lastMaxExtent = 0;
 
   /// 末层贴底时，列表上方需要补的空白高度。
   ///
@@ -344,6 +347,16 @@ class _DiscussionPageState extends State<DiscussionPage> {
   /// 每一步量的都是「真实画出来的位置」，不做跨帧外推，所以误差不会像
   /// 老实现那样越滚越离谱，只会一轮比一轮小。
   Future<void> _resetScrollToAnchor({bool showHeader = false}) async {
+    AppLogger.instance.i(
+      'scroll',
+      '落位开始',
+      detail: 'anchor=$_anchor showHeader=$showHeader '
+          'bootstrapHiding=$_bootstrapHiding '
+          'loaded=$_minNumber-$_maxNumber total=$_totalFloors '
+          'pixels=${_scroll.hasClients ? _scroll.position.pixels.toStringAsFixed(0) : "-"}'
+          ' min=${_scroll.hasClients ? _scroll.position.minScrollExtent.toStringAsFixed(0) : "-"}'
+          ' max=${_scroll.hasClients ? _scroll.position.maxScrollExtent.toStringAsFixed(0) : "-"}',
+    );
     if (!mounted) return;
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_scroll.hasClients) return;
@@ -352,6 +365,15 @@ class _DiscussionPageState extends State<DiscussionPage> {
     if (showHeader || _anchor <= 1) {
       final pos = _scroll.position;
       final t = pos.minScrollExtent;
+      AppLogger.instance.i(
+        'scroll',
+        '落位分支出：贴顶',
+        detail: 't=${t.toStringAsFixed(0)} '
+            'pixels=${pos.pixels.toStringAsFixed(0)} '
+            'min=${pos.minScrollExtent.toStringAsFixed(0)} '
+            'max=${pos.maxScrollExtent.toStringAsFixed(0)} '
+            'viewport=${pos.viewportDimension.toStringAsFixed(0)}',
+      );
       if (pos.pixels != t) pos.jumpTo(t);
       _lastPixels = t;
       return;
@@ -360,9 +382,25 @@ class _DiscussionPageState extends State<DiscussionPage> {
     // 2) 先估个位置跳过去，让目标楼层进入构建范围。
     final pos = _scroll.position;
     final guess = _estimateOffsetFor(_anchor);
+    AppLogger.instance.i(
+      'scroll',
+      '落位估算',
+      detail: 'anchor=$_anchor guess=${guess?.toStringAsFixed(0) ?? "-"} '
+          'pixels=${pos.pixels.toStringAsFixed(0)} '
+          'min=${pos.minScrollExtent.toStringAsFixed(0)} '
+          'max=${pos.maxScrollExtent.toStringAsFixed(0)}',
+    );
     if (guess != null) {
       final t = guess.clamp(pos.minScrollExtent, pos.maxScrollExtent);
-      if ((pos.pixels - t).abs() > 1) pos.jumpTo(t);
+      if ((pos.pixels - t).abs() > 1) {
+        AppLogger.instance.i(
+          'scroll',
+          '落位先跳',
+          detail: 'from=${pos.pixels.toStringAsFixed(0)} '
+              'to=${t.toStringAsFixed(0)}',
+        );
+        pos.jumpTo(t);
+      }
     }
 
     // 3) 量实际位置、补差，最多五轮。
@@ -376,22 +414,57 @@ class _DiscussionPageState extends State<DiscussionPage> {
       final p = _scroll.position;
       final delta = _deltaToShowFloor(_anchor);
       if (delta == null) {
+        AppLogger.instance.i(
+          'scroll',
+          '落位校正第${round + 1}轮：目标层量不到',
+          detail: 'anchor=$_anchor pixels=${p.pixels.toStringAsFixed(0)} '
+              'min=${p.minScrollExtent.toStringAsFixed(0)} '
+              'max=${p.maxScrollExtent.toStringAsFixed(0)} '
+              'missed=${missed + 1}',
+        );
         // 量不到：目标楼层还没建出来。跳了还没效果就再等一轮，
         // 连等两轮都没有说明估算偏得太远，收手。
         if (++missed >= 2) break;
         continue;
       }
       missed = 0;
+      AppLogger.instance.i(
+        'scroll',
+        '落位校正第${round + 1}轮',
+        detail: 'anchor=$_anchor delta=${delta.toStringAsFixed(0)} '
+            'pixels=${p.pixels.toStringAsFixed(0)} '
+            'min=${p.minScrollExtent.toStringAsFixed(0)} '
+            'max=${p.maxScrollExtent.toStringAsFixed(0)}',
+      );
       // 误差已经很小，把当前偏移记下来就结束。
       if (delta.abs() <= 2) {
         _lastPixels = p.pixels;
+        AppLogger.instance.i(
+          'scroll',
+          '落位完成（已对齐）',
+          detail: 'pixels=${p.pixels.toStringAsFixed(0)} rounds=${round + 1}',
+        );
         return;
       }
       final t = (p.pixels + delta).clamp(p.minScrollExtent, p.maxScrollExtent);
       if ((p.pixels - t).abs() < 1) {
+        AppLogger.instance.w(
+          'scroll',
+          '落位补偿被夹住',
+          detail: 'pixels=${p.pixels.toStringAsFixed(0)} '
+              't=${t.toStringAsFixed(0)} '
+              'min=${p.minScrollExtent.toStringAsFixed(0)} '
+              'max=${p.maxScrollExtent.toStringAsFixed(0)}',
+        );
         // 补偿量被滚动范围截断了（已经贴底或贴顶），再补也没用。
         break;
       }
+      AppLogger.instance.i(
+        'scroll',
+        '落位补偿跳',
+        detail: 'from=${p.pixels.toStringAsFixed(0)} '
+            'to=${t.toStringAsFixed(0)} 差=${delta.toStringAsFixed(0)}',
+      );
       p.jumpTo(t);
     }
 
@@ -453,6 +526,15 @@ class _DiscussionPageState extends State<DiscussionPage> {
     // 轮继续往下补，也不要跳过头把目标楼层甩到视口上方。
     if (avg < 40) avg = 200;
 
+    AppLogger.instance.i(
+      'scroll',
+      '落位估算细节',
+      detail: 'target=$number first=$first 已渲染=${numbers.where((n) {
+        final b = _keys[n]?.currentContext?.findRenderObject();
+        return b is RenderBox && b.attached && b.hasSize;
+      }).toList()} avg=${avg.toStringAsFixed(1)} '
+          'spanLo=$spanLo spanHi=$spanHi',
+    );
     return ((number - first) * avg).roundToDouble();
   }
 
@@ -609,10 +691,22 @@ class _DiscussionPageState extends State<DiscussionPage> {
             fresh.isNotEmpty && (total > 0 ? _maxNumber < total : true);
         _loadingMore = false;
       });
-      AppLogger.instance.debug(
-        'discussion_page',
-        '加载更多：$from → $_maxNumber（+${fresh.length} 层）',
-      );
+      if (_scroll.hasClients) {
+        final p = _scroll.position;
+        AppLogger.instance.i(
+          'scroll',
+          '加载更多：$from → $_maxNumber（+${fresh.length} 层）',
+          detail: 'pixels=${p.pixels.toStringAsFixed(0)} '
+              'min=${p.minScrollExtent.toStringAsFixed(0)} '
+              'max=${p.maxScrollExtent.toStringAsFixed(0)} '
+              'content=${(p.viewportDimension + p.maxScrollExtent - p.minScrollExtent).toStringAsFixed(0)}',
+        );
+      } else {
+        AppLogger.instance.i(
+          'discussion_page',
+          '加载更多：$from → $_maxNumber（+${fresh.length} 层）',
+        );
+      }
       _schedulePositionCalc();
     } catch (e, s) {
       AppLogger.instance.swallow('discussion_page', '_loadMore', e, s);
@@ -662,7 +756,12 @@ class _DiscussionPageState extends State<DiscussionPage> {
       AppLogger.instance.i(
         'scroll',
         '前文插入：$from → $_minNumber',
-        detail: '插入 ${fresh.length} 层',
+        detail: '插入 ${fresh.length} 层 '
+            'beforeDelta=${beforeDelta?.toStringAsFixed(0) ?? "-"} '
+            'beforeTop=$beforeTop '
+            'pixels=${_scroll.hasClients ? _scroll.position.pixels.toStringAsFixed(0) : "-"} '
+            'min=${_scroll.hasClients ? _scroll.position.minScrollExtent.toStringAsFixed(0) : "-"} '
+            'max=${_scroll.hasClients ? _scroll.position.maxScrollExtent.toStringAsFixed(0) : "-"}',
       );
       // 补回顶部被新楼层顶下去的那一段，画面钉在原处。
       //
@@ -724,6 +823,27 @@ class _DiscussionPageState extends State<DiscussionPage> {
     // 用手指/惯性真正移动过才算读过。程序自己归零偏移（首屏落位、
     // 跳楼层）也会走到这里，所以按位移量过滤掉。
     if (delta.abs() > 2) _userScrolled = true;
+
+    // 滚动范围变化才记：内容高度被谁改了、改了多少，看这条就知道。
+    final rmin = pos.minScrollExtent;
+    final rmax = pos.maxScrollExtent;
+    if ((rmin - _lastMinExtent).abs() > 0.5 ||
+        (rmax - _lastMaxExtent).abs() > 0.5) {
+      AppLogger.instance.i(
+        'scroll',
+        '滚动范围变化',
+        detail: 'min ${_lastMinExtent.toStringAsFixed(0)} → '
+            '${rmin.toStringAsFixed(0)} '
+            'max ${_lastMaxExtent.toStringAsFixed(0)} → '
+            '${rmax.toStringAsFixed(0)} '
+            'pixels=${pixels.toStringAsFixed(0)} '
+            'viewport=${pos.viewportDimension.toStringAsFixed(0)} '
+            'posts=${_byNumber.length} loaded=$_minNumber-$_maxNumber '
+            'bootstrapHiding=$_bootstrapHiding',
+      );
+      _lastMinExtent = rmin;
+      _lastMaxExtent = rmax;
+    }
     if (delta.abs() > 400) {
       AppLogger.instance.w(
         'scroll',
@@ -731,7 +851,11 @@ class _DiscussionPageState extends State<DiscussionPage> {
         detail: 'pixels=${pixels.toStringAsFixed(0)} '
             'min=${pos.minScrollExtent.toStringAsFixed(0)} '
             'max=${pos.maxScrollExtent.toStringAsFixed(0)} '
+            'viewport=${pos.viewportDimension.toStringAsFixed(0)} '
+            'content=${(pos.viewportDimension + pos.maxScrollExtent - pos.minScrollExtent).toStringAsFixed(0)} '
             'anchor=$_anchor posts=${_byNumber.length} '
+            'loaded=$_minNumber-$_maxNumber '
+            'userScrolled=$_userScrolled '
             'activity=${pos.isScrollingNotifier.value ? "滚动中" : "静止"}',
       );
     }

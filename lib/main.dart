@@ -8,6 +8,7 @@ import 'app.dart';
 import 'core/logger.dart';
 import 'core/services/app_state.dart';
 import 'core/services/image_cache.dart';
+import 'core/config.dart';
 
 Future<void> main() async {
   // Dart 2.17 没有 PlatformDispatcher.onError，用 zone 兜住异步错误。
@@ -31,7 +32,12 @@ Future<void> _bootstrap() async {
       stack: details.stack,
     );
   };
-  AppLogger.instance.i('app', '启动', detail: 'Flutter ${WidgetsBinding.instance.runtimeType}');
+  AppLogger.instance.i(
+    'app',
+    '启动',
+    detail: 'Flutter ${WidgetsBinding.instance.runtimeType} '
+        'version=${AppConfig.appVersion}',
+  );
 
   // 解码图片的内存缓存从默认 100 MB 收到 64 MB，避免浏览长帖时吃太多内存。
   AppImageCache.configureMemory();
