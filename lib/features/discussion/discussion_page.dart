@@ -399,6 +399,16 @@ class _DiscussionPageState extends State<DiscussionPage> {
     final double contentHeight =
         viewport + pos.maxScrollExtent - pos.minScrollExtent - _leadPad;
 
+    // 短帖走的是普通顺序列表，没有中心锚点：偏移 0 就是「从第 1 楼开始」，
+    // 内容不满一屏时停在这里正好，超了一屏也正常能滚。不需要任何跳转。
+    final bool shortThread =
+        _minNumber <= 1 && !_hasMoreAfter && _maxNumber <= 8;
+    if (shortThread) {
+      if (pos.pixels != 0) pos.jumpTo(0);
+      _lastPixels = 0;
+      return;
+    }
+
     if (showHeader) {
       final double t = pos.minScrollExtent;
       if (pos.pixels != t) pos.jumpTo(t);
@@ -1506,6 +1516,54 @@ class _DiscussionPageState extends State<DiscussionPage> {
     // 正向那个承载锚点及其之后的楼层。
     final reverseCount = _anchor - _minNumber;
     final forwardCount = _maxNumber - _anchor + 1;
+    // 短帖单独走一条路：从头顺排，不用中心锚点。
+    //
+    // 中心锚点结构有个硬限制：`maxScrollExtent` 只算「锚点之后」的余量。
+    // 只回复了几层的帖子，锚点往往就是末层，它后面只剩「加载更多」和底部
+    // 留白，加起来不到一屏，于是 `maxScrollExtent` 被钳成 0——一条永远滚
+    // 不动的列表。表现就是末层贴在最上面、下面整片空白，怎么调偏移都没用，
+    // 因为那个「滚到底」的位置在数学上不存在。
+    //
+    // 前面几版分别用 RenderBox 量高、用 max-min 估高、垫 leadPad，都是在
+    // 这条钳死的列表里找位置，所以一次都没修对。
+    //
+    // 短帖本来就该从头读，不需要锚点：整帖都在手上时，直接从第 1 楼顺排
+    // 到底，内容不满一屏就自然停在顶部，超了正常滚。判定用楼层号，不猜高度。
+    final bool shortThread =
+        _minNumber <= 1 && !_hasMoreAfter && _maxNumber <= 8;
+
+    final reverseCount = _anchor - _minNumber;
+    final forwardCount = _maxNumber - _anchor + 1;
+
+    if (shortThread) {
+      final ordered = _sortedNumbers;
+      final list = CustomScrollView(
+        controller: _scroll,
+        cacheExtent: MediaQuery.of(context).size.height * 1.5,
+        slivers: [
+          if (_minNumber <= 1)
+            SliverToBoxAdapter(
+              child: KeyedSubtree(
+                key: const ValueKey('header'),
+                child: _buildHeader(),
+              ),
+            ),
+          SliverList(
+            delegate: SliverChildBuilderDelegate(
+              (context, i) => _buildFloor(ordered[i]),
+              childCount: ordered.length,
+            ),
+          ),
+          // 底部留白：右下角「回复」悬浮按钮会盖住末层。
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 72 + MediaQuery.of(context).padding.bottom,
+            ),
+          ),
+        ],
+      );
+      return list;
+    }
 
     // 首屏落位期间盖一层不透明遮罩：列表必须挂到 controller 上才能归零
     // 偏移，但挂上那一刻它还停在顶部，直接显示就是「闪一下再跳到底」。
