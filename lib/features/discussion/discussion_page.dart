@@ -91,6 +91,10 @@ class _DiscussionPageState extends State<DiscussionPage> {
   bool _loading = true;
   bool _loadingMore = false;
 
+  /// 首屏落位期间盖住列表。列表必须挂载才能归零偏移，但挂载的那一刻
+  /// 它还停在顶部，直接显示就是「闪一下再跳到底」。
+  bool _bootstrapHiding = false;
+
   /// 本讨论下是否有未发送的回复草稿。有就在「回复」按钮上方浮一条草稿条。
   bool _hasReplyDraft = false;
   bool _loadingEarlier = false;
@@ -269,12 +273,18 @@ class _DiscussionPageState extends State<DiscussionPage> {
       _applySegment(discussion, posts, target);
       _anchored = true;
       if (target > 1) _highlightFloor = target;
-      // 必须先结束 loading：占位状态下列表还没挂到 controller 上，
-      // 此刻去归零偏移会直接被 `hasClients` 挡掉，落点就失效了。
+      // 列表必须先挂到 controller 上，否则归零偏移会被 `hasClients` 挡掉；
+      // 但直接撤掉 loading 会让列表以「顶部」那一帧先渲染出来，下一帧才
+      // 跳到底部位置，用户看到的就是闪一下。
+      //
+      // 这里先把 loading 撤掉让列表挂载，紧接着用 _bootstrapHiding 占住
+      // 画面：落位完成前不把这一帧显示出来，落好后一起放开。
+      _bootstrapHiding = true;
       if (mounted) setState(() => _loading = false);
       // 落在第 1 楼时页头（标题 / 板块 / 作者）在锚点上方，要把偏移推到
       // 列表最顶端才能看见它；落在中间楼层时锚点贴住视口顶部即可。
       await _resetScrollToAnchor(showHeader: _anchor <= 1);
+      if (mounted) setState(() => _bootstrapHiding = false);
       // 等一帧再做首次进度计算，此时楼层已有真实高度。
       _schedulePositionCalc();
       AppLogger.instance.i(
@@ -704,11 +714,24 @@ class _DiscussionPageState extends State<DiscussionPage> {
       );
     }
 
+    // 贴底留白态（_tailFillHeight>0）下 pixels 正好落在 minScrollExtent，
+    // 会误命中下面「滚到顶了」的判定而反复补前文；而末尾本来就没有后文
+    // 可加载。这两种假命中会让列表重建、把刚摆好的位置顶回去，表现就是
+    // 落位正确后闪一下又跳走。留白态一律不触发加载。
+    final bool inTailFill = _tailFillHeight > 0;
+    // 已到最后一层、后面没有更多，就没必要预取；否则贴底那一下必然命中
+    // 「距离底部不足 300px」，白白多打一次网络请求并重建列表。
+    final bool atEnd = !_hasMoreAfter && _maxNumber >= _totalFloors;
+
     // 300px 预取距离，对齐网页端的 loadAheadDistance。
-    if (pos.maxScrollExtent > 0 && pixels >= pos.maxScrollExtent - 300) {
+    if (!inTailFill &&
+        !atEnd &&
+        pos.maxScrollExtent > 0 &&
+        pixels >= pos.maxScrollExtent - 300) {
       _loadMore();
     }
-    if (_hasMoreBefore &&
+    if (!inTailFill &&
+        _hasMoreBefore &&
         _anchored &&
         !_loadingEarlier &&
         !_loading &&
@@ -1492,7 +1515,10 @@ class _DiscussionPageState extends State<DiscussionPage> {
     final reverseCount = _anchor - _minNumber;
     final forwardCount = _maxNumber - _anchor + 1;
 
-    return CustomScrollView(
+    // 首屏落位期间盖一层不透明遮罩：列表必须挂到 controller 上才能归零
+    // 偏移，但挂上那一刻它还停在顶部，直接显示就是「闪一下再跳到底」。
+    // 遮罩用 Stack 叠在上面而不是替换列表，列表才能正常完成测量与跳转。
+    final list = CustomScrollView(
       controller: _scroll,
       // 中心锚点：偏移 0 时锚点楼层的顶部贴住视口顶部。
       center: _centerKey,
@@ -1543,6 +1569,19 @@ class _DiscussionPageState extends State<DiscussionPage> {
           child: SizedBox(
             key: _tailBoxKey,
             height: 72 + MediaQuery.of(context).padding.bottom,
+          ),
+        ),
+      ],
+    );
+    if (!_bootstrapHiding) return list;
+    // 遮罩跟着页面底色走，落位完成的下一帧再撤，用户全程看不到错位画面。
+    return Stack(
+      children: [
+        list,
+        Positioned.fill(
+          child: ColoredBox(
+            color: Theme.of(context).colorScheme.surface,
+            child: const Center(child: CircularProgressIndicator()),
           ),
         ),
       ],
