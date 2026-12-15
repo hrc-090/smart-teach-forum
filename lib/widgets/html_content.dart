@@ -237,12 +237,14 @@ class _HtmlContentState extends State<HtmlContent> {
               key: ValueKey('gh:$i:${block.github!.fullName}'),
               info: block.github!,
               width: width,
+              onQuote: widget.onQuoteText,
             ));
           } else if (block.isLink) {
             children.add(_LinkPreviewCard(
               key: ValueKey('link:$i:${block.link!.url}'),
               info: block.link!,
               width: width,
+              onQuote: widget.onQuoteText,
             ));
           } else if (block.html.trim().isNotEmpty) {
             children.addAll(_textBlocks(context, block.html, imageUrls, width));
@@ -1233,6 +1235,7 @@ class _DomBlockReader {
           info: LinkPreviewInfo(url: href, label: label),
           width: (MediaQuery.of(env.buildCtx).size.width - 64 - depth * 20)
               .clamp(180.0, 520.0),
+          onQuote: env.widget.onQuoteText,
         ),
       );
     }
@@ -3305,11 +3308,16 @@ class _AlertBox extends StatelessWidget {
 /// 这里统一成与网盘卡 / 预览卡同风格的卡片：图标 + owner/repo + 描述 +
 /// star / 语言。仓库名来自链接本身，不依赖网络；描述等字段异步补。
 class _GithubRepoCard extends StatefulWidget {
-  const _GithubRepoCard({Key? key, required this.info, required this.width})
-      : super(key: key);
+  const _GithubRepoCard({
+    Key? key,
+    required this.info,
+    required this.width,
+    this.onQuote,
+  }) : super(key: key);
 
   final GithubInfo info;
   final double width;
+  final void Function(String text)? onQuote;
 
   @override
   State<_GithubRepoCard> createState() => _GithubRepoCardState();
@@ -3329,9 +3337,13 @@ class _GithubRepoCardState extends State<_GithubRepoCard> {
         child: InkWell(
           borderRadius: BorderRadius.circular(11),
           onTap: _open,
-          onLongPress: () => launchUrl(
-            Uri.parse(widget.info.url),
-            mode: LaunchMode.externalApplication,
+          // 长按不再直接跳浏览器：误触代价太大，而且想复制或引用这条链接
+          // 时没地方下手。改成弹菜单。
+          onLongPress: () => _showLinkMenu(
+            context,
+            widget.info.url,
+            label: '${widget.info.owner}/${widget.info.repo}',
+            onQuote: widget.onQuote,
           ),
           child: Container(
             width: widget.width,
@@ -3517,10 +3529,12 @@ class _LinkPreviewCard extends StatefulWidget {
     Key? key,
     required this.info,
     required this.width,
+    this.onQuote,
   }) : super(key: key);
 
   final LinkPreviewInfo info;
   final double width;
+  final void Function(String text)? onQuote;
 
   @override
   State<_LinkPreviewCard> createState() => _LinkPreviewCardState();
@@ -3572,7 +3586,12 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
             ),
           );
         },
-        onLongPress: () => _openExternal(widget.info.url),
+        onLongPress: () => _showLinkMenu(
+          context,
+          widget.info.url,
+          label: widget.info.displayLabel,
+          onQuote: widget.onQuote,
+        ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
           child: Text(
@@ -3608,7 +3627,12 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
               ),
             );
           },
-          onLongPress: () => _openExternal(data.url),
+          onLongPress: () => _showLinkMenu(
+            context,
+            data.url,
+            label: data.domain,
+            onQuote: widget.onQuote,
+          ),
           child: Container(
             width: widget.width,
             clipBehavior: Clip.antiAlias,
@@ -3741,10 +3765,74 @@ class _LinkPreviewCardState extends State<_LinkPreviewCard> {
     );
   }
 
-  void _openExternal(String url) {
-    final uri = Uri.tryParse(url);
-    if (uri == null) return;
-    launchUrl(uri, mode: LaunchMode.externalApplication);
+}
+
+/// 链接卡长按菜单：复制链接 / 用浏览器打开 / 引用。
+///
+/// 以前长按直接唤起浏览器，误触就跳走了；而且想复制或引用这条链接时
+/// 反而没地方下手。改成先弹菜单，把三件事都摆出来。
+Future<void> _showLinkMenu(
+  BuildContext context,
+  String url, {
+  required String label,
+  void Function(String text)? onQuote,
+}) async {
+  final scheme = Theme.of(context).colorScheme;
+  final action = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+            child: Text(
+              label.isEmpty ? url : label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.copy_rounded),
+            title: const Text('复制链接'),
+            onTap: () => Navigator.of(ctx).pop('copy'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.open_in_browser_rounded),
+            title: const Text('用浏览器打开'),
+            onTap: () => Navigator.of(ctx).pop('open'),
+          ),
+          if (onQuote != null)
+            ListTile(
+              leading: const Icon(Icons.format_quote_rounded),
+              title: const Text('引用'),
+              onTap: () => Navigator.of(ctx).pop('quote'),
+            ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
+  );
+  if (!context.mounted) return;
+  switch (action) {
+    case 'copy':
+      await Clipboard.setData(ClipboardData(text: url));
+      if (!context.mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('链接已复制')),
+      );
+    case 'open':
+      final uri = Uri.tryParse(url);
+      if (uri != null) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+    case 'quote':
+      onQuote?.call(url);
   }
 }
 
