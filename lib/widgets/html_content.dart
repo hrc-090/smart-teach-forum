@@ -341,7 +341,13 @@ class _HtmlContentState extends State<HtmlContent> {
               lineHeight: const LineHeight(1.6),
               color: scheme.onSurface,
             ),
-            'p': Style(margin: Margins(left: Margin(0), top: Margin(4), right: Margin(0), bottom: Margin(4))),
+            // 段落必须显式声明 block：flutter_html 3.0 靠 display 决定换行，
+            // 不写就按 inline 排，相邻段落会挤在同一行、文字互相压住。
+            'p': Style(
+              display: Display.block,
+              margin: Margins(left: Margin(0), top: Margin(4), right: Margin(0), bottom: Margin(4)),
+            ),
+            'div': Style(display: Display.block),
             'a': Style(color: scheme.primary, textDecoration: TextDecoration.none),
             // [details] 折叠块：flutter_html 不认这个标签，把 summary 当正文画，
             // 这里至少让它单独成行、加粗，和下面的内容区分开。
@@ -400,15 +406,20 @@ class _HtmlContentState extends State<HtmlContent> {
               fontWeight: FontWeight.bold,
             ),
             'ul': Style(
+              display: Display.block,
               margin: Margins(left: Margin(18), top: Margin(4), bottom: Margin(8)),
               padding: const HtmlPaddings(),
             ),
             'ol': Style(
+              display: Display.block,
               margin: Margins(left: Margin(18), top: Margin(4), bottom: Margin(8)),
               padding: const HtmlPaddings(),
             ),
             // 项目符号放在首行内，避免列表项含卡片/多段内容时外侧符号垂直居中。
-            'li': Style(listStylePosition: ListStylePosition.inside),
+            'li': Style(
+              display: Display.listItem,
+              listStylePosition: ListStylePosition.inside,
+            ),
             // 上下标：flutter_html 默认不下移基线，只缩字号，看着像缩小正文。
             // 这里用 verticalAlign 把下标压低、上标抬高，和网页一致。
             'sub': Style(
@@ -450,9 +461,36 @@ class _HtmlContentState extends State<HtmlContent> {
               textDecoration: TextDecoration.lineThrough,
               textDecorationColor: scheme.onSurface.withOpacity(0.75),
             ),
-            'h1': Style(fontSize: FontSize(22), fontWeight: FontWeight.bold),
-            'h2': Style(fontSize: FontSize(20), fontWeight: FontWeight.bold),
-            'h3': Style(fontSize: FontSize(18), fontWeight: FontWeight.bold),
+            'h1': Style(
+              display: Display.block,
+              fontSize: FontSize(22),
+              fontWeight: FontWeight.bold,
+            ),
+            'h2': Style(
+              display: Display.block,
+              fontSize: FontSize(20),
+              fontWeight: FontWeight.bold,
+            ),
+            'h3': Style(
+              display: Display.block,
+              fontSize: FontSize(18),
+              fontWeight: FontWeight.bold,
+            ),
+            'h4': Style(
+              display: Display.block,
+              fontSize: FontSize(16),
+              fontWeight: FontWeight.bold,
+            ),
+            'h5': Style(
+              display: Display.block,
+              fontSize: FontSize(15),
+              fontWeight: FontWeight.bold,
+            ),
+            'h6': Style(
+              display: Display.block,
+              fontSize: FontSize(14),
+              fontWeight: FontWeight.bold,
+            ),
         };
 
     final env = _RenderCtx(

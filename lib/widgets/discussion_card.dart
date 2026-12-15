@@ -233,9 +233,10 @@ class DiscussionCard extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w700,
-                  color: scheme.onSurface,
+                  // 回原版作者名字号与字重：14.5/w700 比标题还抢眼，
+                  // 卡片里出现了两个视觉焦点层。
+                  fontSize: 13,
+                  color: scheme.onSurfaceVariant,
                 ),
               ),
               const SizedBox(height: 2),
@@ -245,8 +246,7 @@ class DiscussionCard extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.2,
+                  fontSize: 12,
                   color: scheme.onSurfaceVariant.withOpacity(0.7),
                 ),
               ),

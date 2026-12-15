@@ -80,7 +80,6 @@ class SmartTeachApp extends StatelessWidget {
       scaffoldBackgroundColor: surface,
       pageTransitionsTheme: _transitions(
         settings.pageTransition,
-        predictiveBack: settings.predictiveBack,
       ),
       tabBarTheme: TabBarThemeData(
         // 选中标签与指示条都用主题色，换预设/取色时一起变。
@@ -152,10 +151,7 @@ class SmartTeachApp extends StatelessWidget {
         : Colors.black;
   }
 
-  PageTransitionsTheme _transitions(
-    PageTransitionType type, {
-    bool predictiveBack = false,
-  }) {
+  PageTransitionsTheme _transitions(PageTransitionType type) {
     PageTransitionsBuilder builder;
     switch (type) {
       case PageTransitionType.fadeUpwards:
@@ -178,21 +174,15 @@ class SmartTeachApp extends StatelessWidget {
         break;
     }
 
-    // 预测性返回：Android 14+ 从屏幕边缘侧滑时，当前页面会跟着手指
-    // 缩放并露出下层页面，松手才真正返回。Flutter 在旧系统上会自动
-    // 退回普通返回手势，不需要额外的版本判断。
+    // 预测性返回不再替换转场 builder。
     //
-    // 只给 Android 挂这个 builder：其它平台没有这套手势，挂上去只会
-    // 白白覆盖掉各自的原生转场。
-    if (predictiveBack) {
-      return PageTransitionsTheme(builders: {
-        for (final platform in TargetPlatform.values)
-          platform: platform == TargetPlatform.android
-              ? const PredictiveBackPageTransitionsBuilder()
-              : builder,
-      });
-    }
-
+    // PredictiveBackPageTransitionsBuilder 会接管「所有」页面切换动画，
+    // 而不只是侧滑返回的那一帧：用户在设置里选的淡入/缩放/上滑全部失效，
+    // 统一变成它自带的动画，既生硬又比原版卡。侧滑预览本身是由 Android
+    // 清单里的 enableOnBackInvokedCallback 交给系统的，Flutter 在支持的
+    // 版本上会自己接上，不需要在主题层劫持转场。
+    //
+    // 这里只保留用户选择的转场类型，所有平台一致。
     return PageTransitionsTheme(builders: {
       for (final platform in TargetPlatform.values) platform: builder,
     });
