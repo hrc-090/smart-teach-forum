@@ -385,12 +385,18 @@ class _DiscussionPageState extends State<DiscussionPage> {
     }
 
     if (atTail) {
-      // 先滚到反向最远端（整条列表的顶端），让页头和底部留白都进入
-      // 渲染树。不先滚过去的话，它们在视口上方、可能根本没被构建，
-      // 下面的测量会拿不到尺寸。
+      // 测量点必须放在 pixels=0，不能放到 minScrollExtent。
+      //
+      // 底部留白盒挂在正向段的末尾。滚到反向最远端时视口在整条列表顶端，
+      // 那个盒子离得远、根本不会被构建，`_tailBoxKey` 取不到渲染对象，
+      // 留白就补不上；而内容不足一屏时 maxScrollExtent 恰好是 0，最后
+      // 落到 jumpTo(0)，等于把锚点楼层贴到屏幕最上方——正是两层帖读完
+      // 再进来时第二层被顶到最顶上的原因。
+      //
+      // pixels=0 时锚点贴顶、内容不足一屏的话留白盒就在视野内，能量到。
       final pos0 = _scroll.position;
-      if (pos0.pixels != pos0.minScrollExtent) {
-        pos0.jumpTo(pos0.minScrollExtent);
+      if (pos0.pixels != 0) {
+        pos0.jumpTo(0);
         await WidgetsBinding.instance.endOfFrame;
         if (!mounted || !_scroll.hasClients) return;
       }
@@ -436,10 +442,6 @@ class _DiscussionPageState extends State<DiscussionPage> {
     if (viewport is! RenderBox || !viewport.attached) return false;
     final viewportHeight = viewport.size.height;
 
-    final pos = _scroll.position;
-    // 已经能滚动，说明内容本来就超过一屏，不需要补空白。
-    if (pos.maxScrollExtent > 0) return false;
-
     final tailBox = _tailBoxKey.currentContext?.findRenderObject();
     if (tailBox is! RenderBox || !tailBox.attached || !tailBox.hasSize) {
       return false;
@@ -453,6 +455,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
     if (contentHeight <= 0) return false;
 
     final gap = viewportHeight - contentHeight;
+    // 内容已经够一屏（甚至更长）就不用补：下面这几行会自然挡掉。
     if (gap <= 0.5) return false;
     if ((_tailFillHeight - gap).abs() < 0.5) return false;
     setState(() => _tailFillHeight = gap);

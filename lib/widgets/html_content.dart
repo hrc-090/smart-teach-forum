@@ -2204,7 +2204,9 @@ class _CodeBlockState extends State<_CodeBlock> {
           // 标题与复制按钮共用一条紧凑的行高：先前上下各留了一段内边距，
           // 加上按钮自身的 4px，视觉上两者都比分割线低一截。
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 0, 4, 0),
+            // 右侧只留 2：按钮自己的水平内边距是 6，加起来约 8，和左边
+            // 的 10 基本对称。之前给到 8，右边就空出一截，看着按钮偏左。
+            padding: const EdgeInsets.fromLTRB(10, 0, 2, 0),
             child: SizedBox(
               height: 30,
               child: Row(
@@ -2224,28 +2226,33 @@ class _CodeBlockState extends State<_CodeBlock> {
                       ),
                     ),
                   const Spacer(),
-                  TextButton.icon(
-                    onPressed: _copy,
-                    style: TextButton.styleFrom(
-                      minimumSize: Size.zero,
+                  // 外面包一层透明点击区，按钮本体去掉内边距后仍好按。
+                  InkWell(
+                    onTap: _copy,
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 0,
+                        horizontal: 6,
+                        vertical: 5,
                       ),
-                      visualDensity: VisualDensity.compact,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    icon: Icon(
-                      _copied ? Icons.check_rounded : Icons.copy_rounded,
-                      size: 14,
-                      color: Colors.white.withOpacity(0.7),
-                    ),
-                    label: Text(
-                      _copied ? '已复制' : '复制',
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.1,
-                        color: Colors.white.withOpacity(0.7),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _copied ? Icons.check_rounded : Icons.copy_rounded,
+                            size: 14,
+                            color: Colors.white.withOpacity(0.7),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _copied ? '已复制' : '复制',
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.1,
+                              color: Colors.white.withOpacity(0.7),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
