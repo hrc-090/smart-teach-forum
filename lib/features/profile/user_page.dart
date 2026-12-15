@@ -18,6 +18,9 @@ import '../../widgets/user_group_badge.dart';
 import 'ignored_users_page.dart';
 
 /// 用户主页：背景图 + 信息 + 分类标签（回复/主题/徽章/投票/被提及 + Feed）。
+/// 个人主页标签栏高度（375dp 基准）。
+const double _kTabBarHeight = 48;
+
 class UserPage extends StatefulWidget {
   const UserPage({Key? key, required this.user, this.initialTab = 0})
       : super(key: key);
@@ -331,56 +334,77 @@ class _UserPageState extends State<UserPage>
                     child: _buildHeaderBackground(u),
                   ),
                 ),
-                bottom: TabBar(
-                  controller: _tab,
-                  // 不用可滚动模式：可滚动时每个 Tab 的宽度由文字长度
-                  // 决定，「回复」两个字比「被提及」三个字窄，一排看过去
-                  // 大小不齐。关掉之后 Flutter 把可用宽度均分给每个 Tab，
-                  // 五个选项等宽、文字各自居中，整排也就自然居中。
-                  // 代价是 tabAlignment 不再生效（它只服务于可滚动模式）。
-                  isScrollable: false,
-                  labelStyle: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  // 下划线只包住文字本身，不铺满整格：等宽模式下默认是
-                  // tab（整格宽），选中项会顶出一条比文字长很多的横线，
-                  // 和标签宽度对不上。改成 label 后线宽跟着文字走。
-                  indicatorSize: TabBarIndicatorSize.label,
-                  // 上下内距分开设：下划线的高度只跟底部内距有关。
-                  // 原版线和字贴得很近，下面只留 4；留太多线会沉到
-                  // 标签栏底边附近，和字之间空出一段，看着就散了。
-                  // 横向保持 0：等宽模式下每格本来就居中，再加横向内距
-                  // 只会让选中项的线比文字更宽。
-                  labelPadding: const EdgeInsets.only(top: 10, bottom: 4),
-                  // 展开和收起压的底色不一样，必须分开取色：
-                  // - 展开：标签栏落在头图底部的留白区，那里是
-                  //   `_buildHeaderBackground` 的 ColoredBox(surface)，
-                  //   浅色主题下接近白色，所以要用 onSurface；
-                  //   这里原来写死 Colors.white，在浅色模式就是白底白字。
-                  // - 收起：顶栏底色是 primary（见上面的 backgroundColor），
-                  //   用 onPrimary。
-                  labelColor: _tabColor(innerBoxIsScrolled, scheme),
-                  unselectedLabelColor:
-                      _tabColor(innerBoxIsScrolled, scheme).withOpacity(0.7),
-                  // 原版下划线比全局主题那个明显粗一档，这里单独覆盖。
-                  // insets 归零是必要的：默认值会让线两端各缩进一点，
-                  // 在「线宽只包文字」的模式下看着比文字还短。
-                  indicator: UnderlineTabIndicator(
-                    borderSide: BorderSide(
-                      color: _tabColor(innerBoxIsScrolled, scheme),
-                      width: 3,
+                bottom: PreferredSize(
+                  preferredSize: const Size.fromHeight(_kTabBarHeight),
+                  child: SizedBox(
+                    height: _kTabBarHeight,
+                    child: TabBar(
+                      controller: _tab,
+                      // 五等分铺满整行：可滚动时每格宽度由文字长度决定，
+                      // 「回复」两个字会比「被提及」窄，一排看过去大小不齐、
+                      // 还靠左堆叠。关掉之后 Flutter 把可用宽度均分，
+                      // 五个 Tab 各占 20%、文字在各自格内居中。
+                      isScrollable: false,
+                      // 下划线只包文字本身，不铺满整格。等宽模式下默认是
+                      // tab（整格宽），选中项会顶出一条比文字长很多的横线。
+                      indicatorSize: TabBarIndicatorSize.label,
+                      // 横向内距必须为 0：等宽模式下每格本来就居中，再加
+                      // 横向内距只会让选中项的线比文字更宽。上下内距用来
+                      // 控制文字与下划线、下划线与栏底的距离。
+                      labelPadding: EdgeInsets.zero,
+                      // 背景透明，直接透出页面的 surface 底色。
+                      // 这里是 SliverAppBar 的 bottom，底色由 flexibleSpace
+                      // 的 _buildHeaderBackground（ColoredBox(surface)）铺好，
+                      // 标签栏自己再上色就会出现色块边界和断层。
+                      // 不写死颜色：切封面、切主题、切深浅色都跟着页面走。
+                      // 高度固定 48，留出上下各一段空白让文字垂直居中。
+                      // 不设分割线和阴影：3.0.5 的 TabBar 本身不画分割线，
+                      // 只要不额外包 Container 就不会有底色。
+                      labelStyle: const TextStyle(
+                        fontSize: 15,
+                        height: 22 / 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      unselectedLabelStyle: const TextStyle(
+                        fontSize: 15,
+                        height: 22 / 15,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      // 选中：onSurface（主文字色）；未选中：onSurfaceVariant
+                      // （次文字色）。两者都取自主题，深浅色和动态取色下
+                      // 对比度由主题保证，不会因背景变化而看不清。
+                      labelColor: scheme.onSurface,
+                      unselectedLabelColor: scheme.onSurfaceVariant,
+                      // 下划线：2dp、圆角 1dp、颜色走主色（accent/primary）。
+                      // insets 归零是必要的：默认值会让线两端各缩进一点，
+                      // 在「线宽只包文字」模式下看着比文字还短。
+                      // 3.0.5 的 UnderlineTabIndicator 不支持圆角，
+                      // 用自绘的圆角指示器顶上（见文件末尾 _RoundUnderline）。
+                      indicator: _RoundUnderline(
+                        color: scheme.primary,
+                        height: 2,
+                        radius: 1,
+                      ),
+                      // 去掉 Material 默认的水波纹、胶囊底色和点击高亮。
+                      splashFactory: NoSplash.splashFactory,
+                      overlayColor: MaterialStateProperty.all(
+                        Colors.transparent,
+                      ),
+                      enableFeedback: false,
+                      // 每个 Tab 显式占满 48：Tab 自身默认 46，
+                      // 不指定的话文字会被按 46 的盒子居中，和外层 48
+                      // 的高度的下划线位置错开，看着文字偏上。
+                      tabs: const [
+                        Tab(height: _kTabBarHeight, text: '回复'),
+                        Tab(height: _kTabBarHeight, text: '主题'),
+                        Tab(height: _kTabBarHeight, text: '徽章'),
+                        Tab(height: _kTabBarHeight, text: '投票'),
+                        Tab(height: _kTabBarHeight, text: '被提及'),
+                      ],
                     ),
-                    insets: EdgeInsets.zero,
                   ),
-                  tabs: const [
-                    Tab(text: '回复'),
-                    Tab(text: '主题'),
-                    Tab(text: '徽章'),
-                    Tab(text: '投票'),
-                    Tab(text: '被提及'),
-                  ],
                 ),
+,
               ),
             ),
           ];
@@ -581,15 +605,11 @@ class _UserPageState extends State<UserPage>
             ),
           ),
           // 为底部 TabBar 预留高度，避免简介信息与标签栏重叠。
-          const SizedBox(height: kTextTabBarHeight),
+          const SizedBox(height: _kTabBarHeight),
         ],
       ),
     );
   }
-
-  /// 标签栏前景色。展开时压在头图底部的 surface 留白上，收起时压在 primary 顶栏上。
-  Color _tabColor(bool collapsed, ColorScheme scheme) =>
-      collapsed ? scheme.onPrimary : scheme.onSurface;
 
   Widget _followButton() {
     final scheme = Theme.of(context).colorScheme;
@@ -923,6 +943,77 @@ class _HeaderBlur extends StatelessWidget {
         imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
         child: child,
       ),
+    );
+  }
+}
+
+/// 圆角下划线指示器。
+///
+/// 3.0.5 的 [UnderlineTabIndicator] 只支持 `borderSide` 和 `insets`，
+/// 没有圆角参数；直接画矩形边线在选中项下会显得锋利。这里自己实现
+/// [Decoration]，在标签底部画一条圆角横线。
+///
+/// 宽度由 `TabBar.indicatorSize: TabBarIndicatorSize.label` 决定 ——
+/// 它把绘制区域收窄到文字本身，所以两字标签（回复、主题、徽章、投票）
+/// 的线只有两字宽，三字标签（被提及）自动变宽，无需手动计算文本宽度。
+class _RoundUnderline extends Decoration {
+  const _RoundUnderline({
+    required this.color,
+    required this.height,
+    required this.radius,
+    this.gapFromBottom = 6,
+  });
+
+  final Color color;
+  final double height;
+  final double radius;
+
+  /// 线底边距标签区底部的距离。6 让线贴近标签栏底部而不贴死。
+  final double gapFromBottom;
+
+  @override
+  BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
+      _RoundUnderlinePainter(this);
+
+  @override
+  EdgeInsetsGeometry? get padding => EdgeInsets.zero;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _RoundUnderline &&
+      other.color == color &&
+      other.height == height &&
+      other.radius == radius &&
+      other.gapFromBottom == gapFromBottom;
+
+  @override
+  int get hashCode => Object.hash(color, height, radius, gapFromBottom);
+}
+
+class _RoundUnderlinePainter extends BoxPainter {
+  _RoundUnderlinePainter(this.decoration);
+
+  final _RoundUnderline decoration;
+
+  @override
+  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
+    final width = configuration.size?.width ?? 0;
+    if (width <= 0) return;
+    final paint = Paint()
+      ..color = decoration.color
+      ..style = PaintingStyle.fill;
+    // 贴底放置：offset 是绘制区域左上角，区域高度即标签区高度。
+    final bottom = offset.dy + (configuration.size?.height ?? 0) -
+        decoration.gapFromBottom;
+    final rect = Rect.fromLTWH(
+      offset.dx,
+      bottom - decoration.height,
+      width,
+      decoration.height,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, Radius.circular(decoration.radius)),
+      paint,
     );
   }
 }
