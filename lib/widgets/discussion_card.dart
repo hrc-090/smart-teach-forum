@@ -62,9 +62,9 @@ class DiscussionCard extends StatelessWidget {
       child: Stack(
         children: [
           Padding(
-            // 上下留白比早先更宽松：首页卡片此前偏扁，标题、摘要、底栏
-            // 挤在一起。时间已经并进作者块，底部不用再单独留位置。
-            padding: const EdgeInsets.fromLTRB(16, 17, 16, 17),
+            // 内边距回到原版 16/8：之前加到 17 是想让卡片松一点，
+            // 结果一屏少显示一条、行距也比原版散，整页密度对不上。
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -77,10 +77,6 @@ class DiscussionCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 10),
                 ],
-                // 作者行置顶：头像 + 名字 + 时间。
-                _authorRow(scheme, boardTag, childTag, aiTag),
-                // 标题与头像之间留白拉大。
-                const SizedBox(height: 14),
                 if (showTags &&
                     tagPosition == CardTagPosition.aboveTitle &&
                     (boardTag != null || childTag != null)) ...[
@@ -96,13 +92,18 @@ class DiscussionCard extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
+                    // 字号与字重回原版 16 / w600：17 + w700 比原版明显更重，
+                    // 一屏标题挤在一起，密集列表里尤其压手。
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
                     height: 1.35,
-                    letterSpacing: -0.2,
                     color: scheme.onSurface,
                   ),
                 ),
+                // 作者行回到标题下方（原版顺序：标签 → 标题 → 作者）。
+                // 之前把作者提到最顶，标题被挤到中间，整张卡的头重脚轻。
+                const SizedBox(height: 10),
+                _authorRow(scheme, boardTag, childTag, aiTag),
                 if (showSummary && summary.isNotEmpty) ...[
                   // 标题与正文摘要间距拉小。
                   const SizedBox(height: 4),
@@ -117,7 +118,7 @@ class DiscussionCard extends StatelessWidget {
                     ),
                   ),
                 ],
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 // 底部行：左侧回复数/浏览量，右下角收全部板块标签。
                 _footerRow(scheme, boardTag, childTag, aiTag),
               ],
