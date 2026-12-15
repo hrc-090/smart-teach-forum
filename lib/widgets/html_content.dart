@@ -767,7 +767,7 @@ class _DomBlockReader {
         continue;
       }
       flushText();
-      final span = _image(node);
+      final span = _image(node, inline: false);
       if (span is WidgetSpan) {
         parts.add(Align(
           alignment: Alignment.centerLeft,
@@ -1290,7 +1290,7 @@ class _DomBlockReader {
     );
   }
 
-  InlineSpan? _image(dom.Element el) {
+  InlineSpan? _image(dom.Element el, {bool inline = true}) {
     var src = el.attributes['src'] ?? '';
     if (src.isEmpty) src = el.attributes['data-lazy-src'] ?? '';
     if (src.isEmpty) src = el.attributes['data-src'] ?? '';
@@ -1309,7 +1309,7 @@ class _DomBlockReader {
       alignment: PlaceholderAlignment.middle,
       child: _HtmlImage(
         url: url,
-        inline: true,
+        inline: inline,
         onTap: () => env.onImageTap?.call(env.imageUrls, idx),
       ),
     );
@@ -2492,24 +2492,11 @@ class _HtmlImageState extends State<_HtmlImage> {
               if (widget.inline) {
                 // 行内小图：按解码像素尺寸显示，超宽才缩到正文宽度。
                 // 小图不再被放大成全宽大图（网页端小按钮截图就这样）。
-                //
-                // 行内图必须限高。它以 WidgetSpan 参与行内排版，高度会撑大
-                // 整行框；配 PlaceholderAlignment.middle 后，同一行文字被挤
-                // 到图片的垂直中点，一张长图和它上面的文字之间就空出一大块。
-                // 行内只适合表情、小图标，超过几行字高的就限到该尺寸。
                 final double dispW;
                 final double dispH;
                 if (_decodedW != null && _decodedH != null) {
-                  final rawW = _decodedW!.clamp(1.0, w);
-                  final rawH = rawW * _decodedH! / _decodedW!;
-                  final maxInline = fontSize * 1.6;
-                  if (rawH > maxInline) {
-                    dispH = maxInline;
-                    dispW = dispH * _decodedW! / _decodedH!;
-                  } else {
-                    dispW = rawW;
-                    dispH = rawH;
-                  }
+                  dispW = _decodedW!.clamp(1.0, w);
+                  dispH = dispW * _decodedH! / _decodedW!;
                 } else {
                   dispW = 80.0;
                   dispH = 60.0;
