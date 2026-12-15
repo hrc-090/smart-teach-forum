@@ -2136,6 +2136,39 @@ class _CodeBlock extends StatefulWidget {
 class _CodeBlockState extends State<_CodeBlock> {
   bool _copied = false;
 
+  /// 代码块内部的纵向滚动。内容不超过限高时它没有可滚动范围，
+  /// 此时纵向拖动应当由外层页面接管，靠 [_forwardToPage] 转发。
+  final ScrollController _inner = ScrollController();
+
+  @override
+  void dispose() {
+    _inner.dispose();
+    super.dispose();
+  }
+
+  /// 内层滚到头之后，把剩下的位移交给外层页面。
+  ///
+  /// 内层一旦在竖直方向装上了滚动视图，手势竞技场就归它，外层拿不到；
+  /// 而代码块顶部恰好卡在屏幕中间时，用户往上滑却不动页面，很别扭。
+  /// 这里在内层已到两端时手动把增量喂给祖先滚动视图。
+  void _forwardToPage(PointerMoveEvent e) {
+    if (!_inner.hasClients) return;
+    final inner = _inner.position;
+    final outer = Scrollable.maybeOf(context)?.position;
+    if (outer == null || !outer.hasContentDimensions) return;
+    final dy = e.delta.dy;
+    // 手指下滑 = 内容下移 = 偏移减小；内层已在顶端才需要转发。
+    if (dy > 0 && inner.pixels <= inner.minScrollExtent + 0.5) {
+      outer.jumpTo(
+        (outer.pixels - dy).clamp(outer.minScrollExtent, outer.maxScrollExtent),
+      );
+    } else if (dy < 0 && inner.pixels >= inner.maxScrollExtent - 0.5) {
+      outer.jumpTo(
+        (outer.pixels - dy).clamp(outer.minScrollExtent, outer.maxScrollExtent),
+      );
+    }
+  }
+
   Future<void> _copy() async {
     await Clipboard.setData(ClipboardData(text: widget.info.text));
     if (!mounted) return;
@@ -2156,7 +2189,8 @@ class _CodeBlockState extends State<_CodeBlock> {
     // 于是整段正文横向溢出、右边被切掉。显式给一个宽度上限就守住了。
     return Container(
       width: widget.width,
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      // 底部留一点内边距，顶部由标题行自己撑，不再额外加，否则标题会下沉。
+      padding: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
         color: isDark
             ? const Color(0xFF1C1F1C)
@@ -2167,48 +2201,63 @@ class _CodeBlockState extends State<_CodeBlock> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // 头：语言标记 + 复制按钮。
+          // 标题与复制按钮共用一条紧凑的行高：先前上下各留了一段内边距，
+          // 加上按钮自身的 4px，视觉上两者都比分割线低一截。
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 6, 0),
-            child: Row(
-              children: [
-                if (widget.info.language.isNotEmpty)
-                  Flexible(
-                    child: Text(
-                      widget.info.language,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+            padding: const EdgeInsets.fromLTRB(10, 0, 4, 0),
+            child: SizedBox(
+              height: 30,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  if (widget.info.language.isNotEmpty)
+                    Flexible(
+                      child: Text(
+                        widget.info.language,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.1,
+                          color: Colors.white.withOpacity(0.55),
+                        ),
+                      ),
+                    ),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: _copy,
+                    style: TextButton.styleFrom(
+                      minimumSize: Size.zero,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 0,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: Icon(
+                      _copied ? Icons.check_rounded : Icons.copy_rounded,
+                      size: 14,
+                      color: Colors.white.withOpacity(0.7),
+                    ),
+                    label: Text(
+                      _copied ? '已复制' : '复制',
                       style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.white.withOpacity(0.55),
+                        fontSize: 12,
+                        height: 1.1,
+                        color: Colors.white.withOpacity(0.7),
                       ),
                     ),
                   ),
-                const Spacer(),
-                TextButton.icon(
-                  onPressed: _copy,
-                  style: TextButton.styleFrom(
-                    minimumSize: Size.zero,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  icon: Icon(
-                    _copied ? Icons.check_rounded : Icons.copy_rounded,
-                    size: 14,
-                    color: Colors.white.withOpacity(0.7),
-                  ),
-                  label: Text(
-                    _copied ? '已复制' : '复制',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.white.withOpacity(0.7),
-                    ),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
+          ),
+          // 标题行与代码之间的分割线：两侧不留边，一条通到底更利落。
+          Divider(
+            height: 1,
+            thickness: 1,
+            color: Colors.white.withOpacity(0.08),
           ),
           // 超长代码块限高：不限的话一段几百行的脚本会把整楼撑到十几屏，
           // 中间没法读、滚动也难定位。上限取视口高度的六成。
@@ -2219,19 +2268,26 @@ class _CodeBlockState extends State<_CodeBlock> {
             constraints: BoxConstraints(
               maxHeight: MediaQuery.of(context).size.height * 0.6,
             ),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+            // 竖向手势同时喂给内层与外层：内层到顶/到底后由 _forwardToPage
+            // 把余下的位移转给页面，这样代码块卡在屏幕中间时也能继续翻页。
+            child: Listener(
+              onPointerMove: _forwardToPage,
               child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Text(
-                  widget.info.text,
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 13,
-                    height: 1.5,
-                    color: isDark
-                        ? const Color(0xFFE6E9E6)
-                        : scheme.surface,
+                controller: _inner,
+                // 左右边距收窄一点，代码不贴边也不至于被边距吃掉太多宽度。
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Text(
+                    widget.info.text,
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 13,
+                      height: 1.5,
+                      color: isDark
+                          ? const Color(0xFFE6E9E6)
+                          : scheme.surface,
+                    ),
                   ),
                 ),
               ),
