@@ -217,9 +217,14 @@ class ForumService {
   /// 帖子列表统一 include：
   /// - `user`：作者；
   /// - `warnings.*`：askvortsov/flarum-moderator-warnings 的站务警告，
-  ///   服务端只在登录且有权限时返回，未登录自然为空。
+  ///   服务端只在登录且有权限时返回，未登录自然为空；
+  /// - `mentionedBy` / `mentionedBy.user`：谁回复了该层（flarum-mentions 的
+  ///   「回复了这条回复」）。带上它楼层底部才能写出「N 人回复了该回复」，
+  ///   后面的 `.user` 是为了预览里能显示对方头像和名字，不带这句预览里
+  ///   只有楼层号没有作者。
   static const String _postIncludes =
-      'user,warnings,warnings.warnedUser,warnings.addedByUser';
+      'user,warnings,warnings.warnedUser,warnings.addedByUser,'
+      'mentionedBy,mentionedBy.user';
 
   /// 讨论的楼层列表（按楼层号排序、分页）。
   Future<PageResult<Post>> getPosts(

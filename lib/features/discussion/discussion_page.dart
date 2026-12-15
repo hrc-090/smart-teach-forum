@@ -80,8 +80,6 @@ class _DiscussionPageState extends State<DiscussionPage> {
   static const Key _centerKey = ValueKey('stream-center');
 
   /// 列表最末一行（底部悬浮留白）的键。它的下边缘就是整条内容的
-  /// 实际终点，用来反推内容总高度，见 [_applyTailFill]。
-  final GlobalKey _tailBoxKey = GlobalKey();
 
   int _minNumber = 0;
   int _maxNumber = 0;
@@ -149,7 +147,6 @@ class _DiscussionPageState extends State<DiscussionPage> {
   ///
   /// 这里在列表顶部补一段等于「视口高 - 内容高」的空白，把内容整体压到
   /// 底部。补上之后内容刚好占满一屏，滚动量为 0 也不会露白。
-  double _tailFillHeight = 0;
 
   /// 用户是否真的滚过这条列表。
   ///
@@ -376,52 +373,18 @@ class _DiscussionPageState extends State<DiscussionPage> {
         _anchor >= _maxNumber &&
         !_hasMoreAfter;
 
-    // 每次落位都先把旧留白清掉：不清的话，接下来量到的是被留白撑过的
-    // 高度，算出的差值是 0；跳去非末尾楼层时会一直空一大块。
-    if (_tailFillHeight != 0) {
-      setState(() => _tailFillHeight = 0);
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted || !_scroll.hasClients) return;
-    }
-
-    if (atTail) {
-      // 测量点必须放在 pixels=0，不能放到 minScrollExtent。
-      //
-      // 底部留白盒挂在正向段的末尾。滚到反向最远端时视口在整条列表顶端，
-      // 那个盒子离得远、根本不会被构建，`_tailBoxKey` 取不到渲染对象，
-      // 留白就补不上；而内容不足一屏时 maxScrollExtent 恰好是 0，最后
-      // 落到 jumpTo(0)，等于把锚点楼层贴到屏幕最上方——正是两层帖读完
-      // 再进来时第二层被顶到最顶上的原因。
-      //
-      // pixels=0 时锚点贴顶、内容不足一屏的话留白盒就在视野内，能量到。
-      final pos0 = _scroll.position;
-      if (pos0.pixels != 0) {
-        pos0.jumpTo(0);
-        await WidgetsBinding.instance.endOfFrame;
-        if (!mounted || !_scroll.hasClients) return;
-      }
-      await _applyTailFill();
-      if (!mounted || !_scroll.hasClients) return;
-    }
-
     final pos = _scroll.position;
     final double want;
     if (showHeader) {
       want = pos.minScrollExtent;
     } else if (atTail) {
-      // 贴底要分两种情况，不能只看 maxScrollExtent。
+      // 末层落位就是滚到内容底端，不补任何空白。
       //
-      // 列表用 center 锚点把两段 sliver 拼起来：pixels=0 时锚点层贴住
-      // 视口顶部，所以 minScrollExtent 是负的（反向那段的总高度），而
-      // 内容不足一屏时 maxScrollExtent 恒为 0。
-      //
-      // 补过留白（_tailFillHeight>0）说明内容不足一屏，留白位于整条列表
-      // 最顶端；必须滚到 minScrollExtent 把留白拉进视口，楼层才会被压向
-      // 屏幕下方。原先这里写的是 maxScrollExtent，算出来就是 0，
-      // jumpTo(0) 和原来的位置一模一样，等于什么都没做。
-      //
-      // 内容超过一屏时没有留白，此时才该去最大滚动量，让末层停在底部。
-      want = _tailFillHeight > 0 ? pos.minScrollExtent : pos.maxScrollExtent;
+      // 之前这里在列表顶端补一段留白、再把 pixels 拉到 minScrollExtent，
+      // 想把末层「压」到屏幕下方。结果留白算多算少都会让最后一条帖子
+      // 跑到屏幕最上面，下面空一大片，正是「最后一条帖子跑到最顶」的根源。
+      // 直接贴底，末层就停在视口底部，不依赖任何测量。
+      want = pos.maxScrollExtent;
     } else {
       want = 0.0;
     }
@@ -430,37 +393,6 @@ class _DiscussionPageState extends State<DiscussionPage> {
       pos.jumpTo(target);
     }
     _lastPixels = target;
-  }
-
-  /// 末层贴底时，按需在列表顶部补空白，返回是否改动了布局。
-  ///
-  /// 不用把各楼层尺寸加起来：那样会漏掉页头、楼层分隔线和底部悬浮留白，
-  /// 内容被算矮、补的空白过多，末层沉不到底。这里改为实测底部留白盒子的
-  /// 下边缘到视口锚点原点的距离，得到整条内容（含两端附属项）的真实高度。
-  Future<bool> _applyTailFill() async {
-    final viewport = _scroll.position.context.storageContext.findRenderObject();
-    if (viewport is! RenderBox || !viewport.attached) return false;
-    final viewportHeight = viewport.size.height;
-
-    final tailBox = _tailBoxKey.currentContext?.findRenderObject();
-    if (tailBox is! RenderBox || !tailBox.attached || !tailBox.hasSize) {
-      return false;
-    }
-
-    // 内容总高度 = 底部留白的下边缘相对于整条列表顶端的位置。
-    // 直接换算成全局坐标再减视口顶端，避开 center 锚点导致的反向坐标。
-    final tailBottom = tailBox.localToGlobal(Offset(0, tailBox.size.height)).dy;
-    final viewportTop = viewport.localToGlobal(Offset.zero).dy;
-    final contentHeight = tailBottom - viewportTop;
-    if (contentHeight <= 0) return false;
-
-    final gap = viewportHeight - contentHeight;
-    // 内容已经够一屏（甚至更长）就不用补：下面这几行会自然挡掉。
-    if (gap <= 0.5) return false;
-    if ((_tailFillHeight - gap).abs() < 0.5) return false;
-    setState(() => _tailFillHeight = gap);
-    await WidgetsBinding.instance.endOfFrame;
-    return true;
   }
 
   /// 静默刷新：只更新讨论元信息、就地替换同号楼层，绝不重建列表。
@@ -725,24 +657,17 @@ class _DiscussionPageState extends State<DiscussionPage> {
       );
     }
 
-    // 贴底留白态（_tailFillHeight>0）下 pixels 正好落在 minScrollExtent，
-    // 会误命中下面「滚到顶了」的判定而反复补前文；而末尾本来就没有后文
-    // 可加载。这两种假命中会让列表重建、把刚摆好的位置顶回去，表现就是
-    // 落位正确后闪一下又跳走。留白态一律不触发加载。
-    final bool inTailFill = _tailFillHeight > 0;
     // 已到最后一层、后面没有更多，就没必要预取；否则贴底那一下必然命中
     // 「距离底部不足 300px」，白白多打一次网络请求并重建列表。
     final bool atEnd = !_hasMoreAfter && _maxNumber >= _totalFloors;
 
     // 300px 预取距离，对齐网页端的 loadAheadDistance。
-    if (!inTailFill &&
-        !atEnd &&
+    if (!atEnd &&
         pos.maxScrollExtent > 0 &&
         pixels >= pos.maxScrollExtent - 300) {
       _loadMore();
     }
-    if (!inTailFill &&
-        _hasMoreBefore &&
+    if (_hasMoreBefore &&
         _anchored &&
         !_loadingEarlier &&
         !_loading &&
@@ -1551,16 +1476,9 @@ class _DiscussionPageState extends State<DiscussionPage> {
                       )
                     : const SizedBox.shrink(key: ValueKey('header-empty'));
               }
-              // 最远端补一段空白，把整条列表压向视口底部。见 _tailFillHeight。
-              if (i == reverseCount + 2) {
-                return SizedBox(
-                  key: const ValueKey('tail-fill'),
-                  height: _tailFillHeight,
-                );
-              }
               return _buildFloor(_anchor - 1 - i);
             },
-            childCount: reverseCount + 3,
+            childCount: reverseCount + 2,
           ),
         ),
         // ---- 锚点及之后 ----
@@ -1578,7 +1496,6 @@ class _DiscussionPageState extends State<DiscussionPage> {
         // 给它让出高度，楼层内容才能完整滚到按钮上方。
         SliverToBoxAdapter(
           child: SizedBox(
-            key: _tailBoxKey,
             height: 72 + MediaQuery.of(context).padding.bottom,
           ),
         ),
@@ -1767,6 +1684,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
             currentReactionEmoji: _reactionEmoji(post.userReactionIdentifier),
             reactionEmojis: _reactionEmojiMap,
             isOwnPost: _isOwnPost(post),
+            repliedBy: post.mentionedBy,
           ),
           // 首帖下方框一块最佳回答。官网就是在首帖底下放这么一块，
           // 点进去到被采纳的那层，不用自己翻。

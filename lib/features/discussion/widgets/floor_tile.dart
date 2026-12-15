@@ -26,9 +26,15 @@ class PostTile extends StatelessWidget {
     this.currentReactionEmoji,
     this.reactionEmojis = const {},
     this.isOwnPost = false,
+    this.repliedBy = const [],
   }) : super(key: key);
 
   final Post post;
+
+  /// 谁回复了这条回复（flarum-mentions 的 mentionedBy）。
+  ///
+  /// 官方在楼层底部列出来，并折成「回复 张三、李四 等 N 人」。
+  final List<Post> repliedBy;
   final bool isHighlighted;
   final void Function(List<String>, int) onImageTap;
   final void Function(String, int) onFloorLink;
@@ -215,8 +221,135 @@ class PostTile extends StatelessWidget {
                     ),
                   ],
                 ),
+                // 谁回复了这条回复。官方放在操作条下面、紧贴正文，
+                // 用「回复」起头再列名字，超出就折成「等 N 人」。
+                if (repliedBy.isNotEmpty)
+                  _repliedByRow(context, scheme),
               ],
             ),
+    );
+  }
+
+  /// 「回复 张三、李四 等 3 人」这一行。
+  ///
+  /// 点开看预览，因为一两层回复只看名字说明不了内容。这条行的存在本身
+  /// 就是提示：这层下面还挂着别人的回复，别漏读。
+  Widget _repliedByRow(BuildContext context, ColorScheme scheme) {
+    final names = <String>[];
+    for (final p in repliedBy) {
+      final name = p.author?.displayName ?? '';
+      if (name.isNotEmpty && !names.contains(name)) names.add(name);
+    }
+    if (names.isEmpty) return const SizedBox.shrink();
+    // 最多点出两个名字，其余折成「等 N 人」，跟官网一致。
+    final shown = names.take(2).join('、');
+    final rest = names.length - 2;
+    final label = rest > 0 ? '$shown 等 ${names.length} 人' : shown;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton(
+        onPressed: () => _showRepliedBySheet(context),
+        style: TextButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          alignment: Alignment.centerLeft,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.reply_all, size: 15, color: scheme.onSurfaceVariant),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                '回复 $label',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 弹出回复预览：一层一条，点进去跳过去。
+  void _showRepliedBySheet(BuildContext outer) {
+    final host = outer.findAncestorStateOfType<_DiscussionPageState>();
+    if (host == null) return;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        final scheme = Theme.of(sheetContext).colorScheme;
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(sheetContext).size.height * 0.7,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Text(
+                    '回复了这条回复',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                ),
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.only(bottom: 8),
+                    itemCount: repliedBy.length,
+                    itemBuilder: (_, i) {
+                      final p = repliedBy[i];
+                      final name = p.author?.displayName ?? '';
+                      final floor = p.number ?? 0;
+                      return ListTile(
+                        dense: true,
+                        leading: Icon(
+                          Icons.subdirectory_arrow_right,
+                          size: 18,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                        title: Text(
+                          name.isEmpty ? '匿名' : name,
+                          style: const TextStyle(fontSize: 14),
+                        ),
+                        subtitle: Text(
+                          floor > 0 ? '#$floor' : '',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        onTap: () {
+                          Navigator.of(sheetContext).pop();
+                          // 直接在本页跳楼层。用 bottom sheet 自己的
+                          // context 找不到外层页面状态（它挂在根
+                          // navigator 上），所以在弹窗前把当前页状态
+                          // 捕获到 host 里。
+                          if (floor > 0) host._jumpTo(floor);
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
