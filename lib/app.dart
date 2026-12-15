@@ -86,14 +86,16 @@ class SmartTeachApp extends StatelessWidget {
         // 选中标签与指示条都用主题色，换预设/取色时一起变。
         labelColor: scheme.primary,
         unselectedLabelColor: scheme.onSurfaceVariant,
-        // 3.0.5 的 TabBarTheme 没有 indicatorColor，只能给 Decoration。
+        // TabBarTheme 在 3.0.5 没有 indicatorColor 字段，只能给 Decoration。
+        // 默认 borderSide 就是 width 2 / insets zero，与原版下划线一致。
         indicator: UnderlineTabIndicator(
           borderSide: BorderSide(color: scheme.primary, width: 2),
         ),
         labelStyle: const TextStyle(fontWeight: FontWeight.w600),
       ),
       appBarTheme: AppBarTheme(
-        backgroundColor: isDark ? const Color(0xFF1A1D1A) : Colors.white,
+        // 顶栏回原版：深色 1E1E1E（和卡片同一层明度）、浅色纯白。
+        backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
         foregroundColor: scheme.onSurface,
         elevation: 0,
         centerTitle: false,

@@ -339,6 +339,9 @@ class _UserPageState extends State<UserPage>
                   // 空白，整排标签跟着右移。原版（3.0.5）没有这段偏移，
                   // 这里显式钉回 start，恢复原来的左右间隔。
                   tabAlignment: TabAlignment.start,
+                  // 标签间距钉死成原版的 16：不依赖各版本 kTabLabelPadding
+                  // 的默认值，两版之间若调整过这个常量，排布就会整体走样。
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 16),
                   // 展开和收起压的底色不一样，必须分开取色：
                   // - 展开：标签栏落在头图底部的留白区，那里是
                   //   `_buildHeaderBackground` 的 ColoredBox(surface)，
@@ -349,16 +352,11 @@ class _UserPageState extends State<UserPage>
                   labelColor: _tabColor(innerBoxIsScrolled, scheme),
                   unselectedLabelColor:
                       _tabColor(innerBoxIsScrolled, scheme).withOpacity(0.7),
-                  // 必须用 indicator 而不是 indicatorColor：主题里的
-                  // TabBarTheme.indicator 优先级更高，会把它整个盖掉
-                  // （见 tabs.dart 的 _indicator：先取 widget.indicator，
-                  // 再取 tabBarTheme.indicator，最后才用 indicatorColor）。
-                  indicator: UnderlineTabIndicator(
-                    borderSide: BorderSide(
-                      color: _tabColor(innerBoxIsScrolled, scheme),
-                      width: 2,
-                    ),
-                  ),
+                  // 下划线跟随当前标签色（展开 onSurface / 收起 onPrimary）。
+                  // 这里原本写的是 UnderlineTabIndicator，会和全局
+                  // TabBarTheme 的 indicator 互相覆盖，指示条粗细与位置
+                  // 都跟原版对不上；indicatorColor 由本组件的
+                  // labelColor 自动推导同色，行为与原版一致。
                   tabs: const [
                     Tab(text: '回复'),
                     Tab(text: '主题'),
@@ -608,12 +606,14 @@ class _UserPageState extends State<UserPage>
     return SizedBox(
       height: 30,
       child: active
-          ? OutlinedButton(
+          ? TextButton(
               onPressed: _followBusy ? null : _pickFollowLevel,
-              style: OutlinedButton.styleFrom(
+              style: TextButton.styleFrom(
                 foregroundColor: scheme.onSurfaceVariant,
-                side: BorderSide(color: scheme.outline.withOpacity(0.45)),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                // 已关注态不用描边：细边框在卡片上会显脏，也和整体
+                // 「无描边」的卡片风格不一致，改用淡底色区分状态。
+                backgroundColor: scheme.onSurface.withOpacity(0.06),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),

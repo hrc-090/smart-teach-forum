@@ -175,21 +175,16 @@ class _OptionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final border = selected
-        ? scheme.primary
-        : scheme.onSurfaceVariant.withOpacity(0.32);
     final surface = selected
         ? scheme.primary.withOpacity(0.12)
-        : scheme.surface.withOpacity(0.01);
+        : scheme.onSurface.withOpacity(0.04);
 
     return Material(
       color: surface,
+      // 去描边：选中态靠主色淡底 + 主色文字区分，未选中态用极淡的
+      // onSurface 底。细边框在浅色下比底色还重，正是要避免的那种脏边。
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        side: BorderSide(
-          color: border,
-          width: selected ? 1.4 : 1,
-        ),
       ),
       child: InkWell(
         onTap: onTap,
