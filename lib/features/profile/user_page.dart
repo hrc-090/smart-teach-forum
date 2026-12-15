@@ -397,12 +397,41 @@ class _UserPageState extends State<UserPage>
                           Colors.transparent,
                         ),
                         enableFeedback: false,
-                        tabs: const [
-                          Tab(text: '回复'),
-                          Tab(text: '主题'),
-                          Tab(text: '徽章'),
-                          Tab(text: '投票'),
-                          Tab(text: '被提及'),
+                        tabs: [
+                          const Tab(text: '回复'),
+                          const Tab(text: '主题'),
+                          const Tab(text: '徽章'),
+                          const Tab(text: '投票'),
+                          // 「被提及」三个字比其它标签宽，居中后「及」离
+                          // 右边距比「回」离左边距近 7.5px。只把这一个标签
+                          // 的文字左移 8px，左右观感就齐了；格子、下划线
+                          // 仍五等分，标签栏宽度不变。
+                          Tab(
+                            child: Center(
+                              child: Transform.translate(
+                                offset: const Offset(-8, 0),
+                                child: AnimatedBuilder(
+                                  animation: _tab,
+                                  builder: (context, _) {
+                                    final selected = _tab.index == 4;
+                                    return Text(
+                                      '被提及',
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        height: 22 / 15,
+                                        fontWeight: selected
+                                            ? FontWeight.w600
+                                            : FontWeight.w500,
+                                        color: selected
+                                            ? onHeader
+                                            : onHeader.withOpacity(0.70),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -949,4 +978,3 @@ class _HeaderBlur extends StatelessWidget {
     );
   }
 }
-
