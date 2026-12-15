@@ -333,16 +333,19 @@ class _UserPageState extends State<UserPage>
                 ),
                 bottom: TabBar(
                   controller: _tab,
-                  isScrollable: true,
-                  // 整排标签在可用宽度内居中，恢复原版排布。
-                  // Flutter 3.13 起 isScrollable 的默认对齐从 start 改成了
-                  // startOffset（额外插 52 逻辑像素），早先钉 start 只是把
-                  // 偏移去掉，整排仍然贴左；原版是居中。
-                  tabAlignment: TabAlignment.center,
-                  // 每个标签左右内距固定 16，保证各选项内距完全一致；
-                  // 不依赖各版本 kTabLabelPadding 的默认值，避免升级后
-                  // 排布整体走样。
-                  labelPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  // 不用可滚动模式：可滚动时每个 Tab 的宽度由文字长度
+                  // 决定，「回复」两个字比「被提及」三个字窄，一排看过去
+                  // 大小不齐。关掉之后 Flutter 把可用宽度均分给每个 Tab，
+                  // 五个选项等宽、文字各自居中，整排也就自然居中。
+                  // 代价是 tabAlignment 不再生效（它只服务于可滚动模式）。
+                  isScrollable: false,
+                  labelStyle: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  // 标签栏整体加高：默认行高 46 偏紧，加一点垂直留白，
+                  // 下划线离文字远一些，指按目标也更大。
+                  labelPadding: const EdgeInsets.symmetric(vertical: 6),
                   // 展开和收起压的底色不一样，必须分开取色：
                   // - 展开：标签栏落在头图底部的留白区，那里是
                   //   `_buildHeaderBackground` 的 ColoredBox(surface)，
