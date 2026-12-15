@@ -1319,18 +1319,20 @@ List<String> splitTopLevelBlocks(String html) {
   final buf = StringBuffer();
   // 未闭合的容器标签栈。
   final open = <String>[];
+  // 已消费到的位置。标签之间的文本必须原样补进来，
+  // 只写 m.group(0) 会把所有文字丢掉。
+  var cursor = 0;
 
   void flush() {
     final piece = buf.toString();
     buf.clear();
-    final text = piece.trim();
-    if (text.isEmpty) return;
+    if (piece.trim().isEmpty) return;
     // 补齐未闭合的标签，让本片自成完整文档片段。
-    final tail = StringBuffer();
     for (final name in open.reversed) {
-      tail.write('</$name>');
+      buf.write('</$name>');
     }
-    out.add('$piece$tail');
+    out.add('$piece$buf');
+    buf.clear();
   }
 
   for (final m in tagRe.allMatches(html)) {
@@ -1338,48 +1340,58 @@ List<String> splitTopLevelBlocks(String html) {
     final name = (m.group(2) ?? '').toLowerCase();
     final selfClosing =
         (m.group(4) ?? '') == '/' || _kHtmlVoidTags.contains(name);
+    final raw = m.group(0)!;
+    final text = html.substring(cursor, m.start);
+    cursor = m.end;
 
     // 自闭合与非容器标签：不影响配对。
     if (selfClosing || !_kHtmlContainers.contains(name)) {
+      buf.write(text);
       if (!closing && _kHtmlVoidBlocks.contains(name) && open.isEmpty) {
         // 顶层 hr 自己成一片，前后都断开。
         flush();
-        out.add(m.group(0)!);
+        out.add(raw);
         continue;
       }
-      buf.write(m.group(0));
+      buf.write(raw);
       continue;
     }
 
     if (!closing) {
+      buf.write(text);
       if (open.isEmpty && _kHtmlBlockStarts.contains(name)) {
-        // 顶层块级元素开始：先把前面攒的（纯文本或行内）单独成片。
+        // 顶层块级元素开始：前面攒的裸文本先独立成片。
         flush();
+        buf.write(raw);
+      } else {
+        buf.write(raw);
       }
-      buf.write(m.group(0));
       open.add(name);
       continue;
     }
 
-    // 闭合标签。栈里找不到对应开始标签就是孤儿，丢弃。
+    // 闭合标签。栈里找不到对应开始标签就是孤儿：它属于上一片，丢掉，
+    // 但标签之间的文本仍要留下。
     final at = open.lastIndexOf(name);
     if (at < 0) {
-      // 孤儿闭合：若栈已空，说明它属于上一片，丢掉；
-      // 若栈非空，它多半是多写的，同样丢掉，避免污染本片结构。
+      buf.write(text);
       continue;
     }
+    buf.write(text);
     // 把夹在中间没闭合的标签一起补上，再关这一层。
     for (var i = open.length - 1; i > at; i--) {
       buf.write('</${open[i]}>');
     }
     open.removeRange(at, open.length);
-    buf.write(m.group(0));
+    buf.write(raw);
     if (open.isEmpty && _kHtmlCutTags.contains(name)) {
       // 一个顶层块收尾，切一刀。
       flush();
     }
   }
 
+  // 末尾剩余的文本。
+  if (cursor < html.length) buf.write(html.substring(cursor));
   flush();
   if (out.isEmpty) return [html];
   return out;
