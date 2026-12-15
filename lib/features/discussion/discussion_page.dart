@@ -282,7 +282,22 @@ class _DiscussionPageState extends State<DiscussionPage> {
       // 落在第 1 楼时页头（标题 / 板块 / 作者）在锚点上方，要把偏移推到
       // 列表最顶端才能看见它；落在中间楼层时锚点贴住视口顶部即可。
       await _resetScrollToAnchor(showHeader: _anchor <= 1);
-      if (mounted) setState(() => _bootstrapHiding = false);
+      if (mounted) {
+        setState(() => _bootstrapHiding = false);
+        // 撤遮罩之后位置还在不在：这是上一版栽的地方，留一条长期日志。
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_scroll.hasClients) return;
+          final sp = _scroll.position;
+          AppLogger.instance.i(
+            'scroll',
+            '撤遮罩后位置',
+            detail: 'pixels=${sp.pixels.toStringAsFixed(0)} '
+                'min=${sp.minScrollExtent.toStringAsFixed(0)} '
+                'max=${sp.maxScrollExtent.toStringAsFixed(0)} '
+                'anchor=$_anchor',
+          );
+        });
+      }
       // 等一帧再做首次进度计算，此时楼层已有真实高度。
       _schedulePositionCalc();
       AppLogger.instance.i(
@@ -1715,17 +1730,30 @@ class _DiscussionPageState extends State<DiscussionPage> {
         ),
       ],
     );
-    if (!_bootstrapHiding) return list;
-    // 遮罩跟着页面底色走，落位完成的下一帧再撤，用户全程看不到错位画面。
+    // 遮罩永远放在 Stack 里，列表始终是第一个子节点。
+    //
+    // 这里以前写成「落位中返回 Stack、落位完成返回 list 本身」，两种形态的
+    // 顶层类型不同。Flutter 比对到类型变了，只能把整棵子树拆掉重建，
+    // Scrollable 跟着重建，滚动位置回到 0。
+    //
+    // 日志里的证据：
+    //   21.161 落位先跳 from=0 to=496      —— 确实落到了底部
+    //   22.158 异常位移 -493px pixels=3    —— 一秒后自己回到顶部
+    // 中间没有任何操作，就是撤遮罩那一下干的。落位算得再准也会被抹掉，
+    // 所以之前几版怎么改都「一直在页面顶部」。
+    //
+    // 现在顶层永远是 Stack、列表永远是同一个子节点，只增删第二层遮罩，
+    // 第一个子节点原样复用，滚动位置不动。
     return Stack(
       children: [
         list,
-        Positioned.fill(
-          child: ColoredBox(
-            color: Theme.of(context).colorScheme.surface,
-            child: const Center(child: CircularProgressIndicator()),
+        if (_bootstrapHiding)
+          Positioned.fill(
+            child: ColoredBox(
+              color: Theme.of(context).colorScheme.surface,
+              child: const Center(child: CircularProgressIndicator()),
+            ),
           ),
-        ),
       ],
     );
   }
