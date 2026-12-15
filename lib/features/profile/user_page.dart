@@ -338,67 +338,73 @@ class _UserPageState extends State<UserPage>
                   preferredSize: const Size.fromHeight(_kTabBarHeight),
                   child: SizedBox(
                     height: _kTabBarHeight,
-                    child: TabBar(
-                      controller: _tab,
-                      // 五等分铺满整行：可滚动时每格宽度由文字长度决定，
-                      // 「回复」两个字会比「被提及」窄，一排看过去大小不齐。
-                      // 关掉之后 Flutter 把可用宽度均分，五个 Tab 各占 20%。
-                      isScrollable: false,
-                      // 横向内距为 0：等宽模式下每格本来就居中，再加横向
-                      // 内距会挤压每格可用宽度，五等分就不再均匀。
-                      labelPadding: EdgeInsets.zero,
-                      // 高度固定 48，留出上下空白让文字垂直居中。
-                      labelStyle: const TextStyle(
-                        fontSize: 15,
-                        height: 22 / 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      unselectedLabelStyle: const TextStyle(
-                        fontSize: 15,
-                        height: 22 / 15,
-                        fontWeight: FontWeight.w500,
-                      ),
-                      // 文字与下划线都用 onHeader，不用原版的 Colors.white。
-                      //
-                      // 原版标签栏压在 scheme.primary 主色上，白色是它的
-                      // 原始观感。现在标签栏背后是 _buildHeaderBackground
-                      // 的 ColoredBox(surface) 铺的底（深色 #121212、
-                      // 浅色近白），照搬白色会在浅色模式下白字压白底、
-                      // 完全看不见。onHeader 已按明暗算好对比色：
-                      // 深色取白、浅色取近黑，两种主题都清晰。
-                      labelColor: onHeader,
-                      unselectedLabelColor: onHeader.withOpacity(0.70),
-                      // 下划线用整格宽、2dp，与 master 的
-                      // TabBarIndicatorSize.tab 一致。
-                      //
-                      // 必须显式给 indicator，不能只写 indicatorColor：
-                      // 全局 tabBarTheme.indicator 是 UnderlineTabIndicator
-                      // (scheme.primary)，而 TabBar 里 indicator 的优先级
-                      // 高于 indicatorColor —— 只要 indicator 为 null，
-                      // 就取主题那条蓝色的，indicatorColor 被完全忽略。
-                      // 这正是之前白字配蓝线的原因。
-                      indicator: UnderlineTabIndicator(
-                        borderSide: BorderSide(
-                          color: onHeader,
-                          width: 2,
+                    // 左右各留 10 像素：标签栏不再顶满屏幕两边，五个标签
+                    // 仍然均分这中间那块宽度。Padding 包在 TabBar 外面，
+                    // 而不是改 TabBar 自己的边距，五指等分照旧。
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: TabBar(
+                        controller: _tab,
+                        // 五等分铺满整行：可滚动时每格宽度由文字长度决定，
+                        // 「回复」两个字会比「被提及」窄，一排看过去大小不齐。
+                        // 关掉之后 Flutter 把可用宽度均分，五个 Tab 各占 20%。
+                        isScrollable: false,
+                        // 横向内距为 0：等宽模式下每格本来就居中，再加横向
+                        // 内距会挤压每格可用宽度，五等分就不再均匀。
+                        labelPadding: EdgeInsets.zero,
+                        // 高度固定 48，留出上下空白让文字垂直居中。
+                        labelStyle: const TextStyle(
+                          fontSize: 15,
+                          height: 22 / 15,
+                          fontWeight: FontWeight.w600,
                         ),
+                        unselectedLabelStyle: const TextStyle(
+                          fontSize: 15,
+                          height: 22 / 15,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        // 文字与下划线都用 onHeader，不用原版的 Colors.white。
+                        //
+                        // 原版标签栏压在 scheme.primary 主色上，白色是它的
+                        // 原始观感。现在标签栏背后是 _buildHeaderBackground
+                        // 的 ColoredBox(surface) 铺的底（深色 #121212、
+                        // 浅色近白），照搬白色会在浅色模式下白字压白底、
+                        // 完全看不见。onHeader 已按明暗算好对比色：
+                        // 深色取白、浅色取近黑，两种主题都清晰。
+                        labelColor: onHeader,
+                        unselectedLabelColor: onHeader.withOpacity(0.70),
+                        // 下划线用整格宽、2dp，与 master 的
+                        // TabBarIndicatorSize.tab 一致。
+                        //
+                        // 必须显式给 indicator，不能只写 indicatorColor：
+                        // 全局 tabBarTheme.indicator 是 UnderlineTabIndicator
+                        // (scheme.primary)，而 TabBar 里 indicator 的优先级
+                        // 高于 indicatorColor —— 只要 indicator 为 null，
+                        // 就取主题那条蓝色的，indicatorColor 被完全忽略。
+                        // 这正是之前白字配蓝线的原因。
+                        indicator: UnderlineTabIndicator(
+                          borderSide: BorderSide(
+                            color: onHeader,
+                            width: 2,
+                          ),
+                        ),
+                        // 整格宽（原版默认值就是 tab，显式写出来防止
+                        // 主题或其他地方改动）。只包文字会和原版不一致。
+                        indicatorSize: TabBarIndicatorSize.tab,
+                        // 去掉 Material 默认的水波纹、胶囊底色和点击高亮。
+                        splashFactory: NoSplash.splashFactory,
+                        overlayColor: WidgetStateProperty.all(
+                          Colors.transparent,
+                        ),
+                        enableFeedback: false,
+                        tabs: const [
+                          Tab(text: '回复'),
+                          Tab(text: '主题'),
+                          Tab(text: '徽章'),
+                          Tab(text: '投票'),
+                          Tab(text: '被提及'),
+                        ],
                       ),
-                      // 整格宽（原版默认值就是 tab，显式写出来防止
-                      // 主题或其他地方改动）。只包文字会和原版不一致。
-                      indicatorSize: TabBarIndicatorSize.tab,
-                      // 去掉 Material 默认的水波纹、胶囊底色和点击高亮。
-                      splashFactory: NoSplash.splashFactory,
-                      overlayColor: WidgetStateProperty.all(
-                        Colors.transparent,
-                      ),
-                      enableFeedback: false,
-                      tabs: const [
-                        Tab(text: '回复'),
-                        Tab(text: '主题'),
-                        Tab(text: '徽章'),
-                        Tab(text: '投票'),
-                        Tab(text: '被提及'),
-                      ],
                     ),
                   ),
                 ),

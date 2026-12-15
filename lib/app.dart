@@ -134,8 +134,12 @@ class SmartTeachApp extends StatelessWidget {
         color: borderColor,
         thickness: 0.6,
       ),
-      snackBarTheme:
-          const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+      snackBarTheme: const SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        // 底部提示条的左右边距：默认是 15，这里统一收成 10，跟个人主页
+        // 标签栏的左右留白对齐。insetPadding 只在 floating 模式下生效。
+        insetPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      ),
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
         backgroundColor: elevated,
         selectedItemColor: scheme.primary,
