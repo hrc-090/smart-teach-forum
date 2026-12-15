@@ -394,8 +394,19 @@ class _HtmlContentState extends State<HtmlContent> {
       }
       final dId = floor.group(1) ?? '';
       final num = int.tryParse(floor.group(2) ?? '') ?? 0;
-      if (dId.isNotEmpty) {
+      // 只有带明确楼层号才是「跳楼层」。像 /d/2232-i3-6100... 这种是帖子
+      // 的规范短链（标题 slug），没有楼层号，落到这里的 num 是 0。
+      // 早先不分情况直接 onFloorLink，等于让列表去跳第 0 楼——那个楼层
+      // 不存在，界面毫无反应，看起来就是「链接点不了」，只能靠长按选中
+      // 证明它确实是段文字。
+      if (dId.isNotEmpty && num > 0) {
         onFloorLink?.call(dId, num);
+        return;
+      }
+      // 站内帖子短链（没有楼层号）：直接进那个帖子，而不是把论坛页面塞进
+      // 内置浏览器——那样既丢了原生阅读界面，返回后还得重新找位置。
+      if (dId.isNotEmpty) {
+        onFloorLink?.call(dId, 1);
         return;
       }
     }
