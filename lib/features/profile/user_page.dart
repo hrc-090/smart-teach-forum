@@ -341,21 +341,13 @@ class _UserPageState extends State<UserPage>
                     child: TabBar(
                       controller: _tab,
                       // 五等分铺满整行：可滚动时每格宽度由文字长度决定，
-                      // 「回复」两个字会比「被提及」窄，一排看过去大小不齐、
-                      // 还靠左堆叠。关掉之后 Flutter 把可用宽度均分，
-                      // 五个 Tab 各占 20%、文字在各自格内居中。
+                      // 「回复」两个字会比「被提及」窄，一排看过去大小不齐。
+                      // 关掉之后 Flutter 把可用宽度均分，五个 Tab 各占 20%。
                       isScrollable: false,
                       // 横向内距为 0：等宽模式下每格本来就居中，再加横向
                       // 内距会挤压每格可用宽度，五等分就不再均匀。
                       labelPadding: EdgeInsets.zero,
-                      // 背景透明，直接透出页面的 surface 底色。
-                      // 这里是 SliverAppBar 的 bottom，底色由 flexibleSpace
-                      // 的 _buildHeaderBackground（ColoredBox(surface)）铺好，
-                      // 标签栏自己再上色就会出现色块边界和断层。
-                      // 不写死颜色：切封面、切主题、切深浅色都跟着页面走。
-                      // 高度固定 48，留出上下各一段空白让文字垂直居中。
-                      // 不设分割线和阴影：3.0.5 的 TabBar 本身不画分割线，
-                      // 只要不额外包 Container 就不会有底色。
+                      // 高度固定 48，留出上下空白让文字垂直居中。
                       labelStyle: const TextStyle(
                         fontSize: 15,
                         height: 22 / 15,
@@ -366,41 +358,46 @@ class _UserPageState extends State<UserPage>
                         height: 22 / 15,
                         fontWeight: FontWeight.w500,
                       ),
-                      // 选中：onSurface（主文字色）；未选中：onSurfaceVariant
-                      // （次文字色）。两者都取自主题，深浅色和动态取色下
-                      // 对比度由主题保证，不会因背景变化而看不清。
-                      labelColor: scheme.onSurface,
-                      unselectedLabelColor: scheme.onSurfaceVariant,
-                      // 下划线：2dp、圆角 1dp、颜色走主色。
-                      // 绘制搬到了每个标签内部（见 _ProfileTabLabel）。
-                      // TabBar 自带的 label 指示器宽度取
-                      // tabKeys[i].currentContext!.size!.width，而这个
-                      // context 挂在包住整个 Tab 的 KeyedSubtree 上，量到的
-                      // 是 Tab 的宽度而非文字宽度，等宽模式下和文字对不齐，
-                      // 调 indicatorPadding / labelPadding 只能凑近似值。
-                      // 这里换成不画东西的指示器，由标签内部用
-                      // IntrinsicWidth 量出文字宽度后自己画线。
-                      indicator: const _NoIndicator(),
+                      // 文字与下划线都用 onHeader，不用原版的 Colors.white。
+                      //
+                      // 原版标签栏压在 scheme.primary 主色上，白色是它的
+                      // 原始观感。现在标签栏背后是 _buildHeaderBackground
+                      // 的 ColoredBox(surface) 铺的底（深色 #121212、
+                      // 浅色近白），照搬白色会在浅色模式下白字压白底、
+                      // 完全看不见。onHeader 已按明暗算好对比色：
+                      // 深色取白、浅色取近黑，两种主题都清晰。
+                      labelColor: onHeader,
+                      unselectedLabelColor: onHeader.withOpacity(0.70),
+                      // 下划线用整格宽、2dp，与 master 的
+                      // TabBarIndicatorSize.tab 一致。
+                      //
+                      // 必须显式给 indicator，不能只写 indicatorColor：
+                      // 全局 tabBarTheme.indicator 是 UnderlineTabIndicator
+                      // (scheme.primary)，而 TabBar 里 indicator 的优先级
+                      // 高于 indicatorColor —— 只要 indicator 为 null，
+                      // 就取主题那条蓝色的，indicatorColor 被完全忽略。
+                      // 这正是之前白字配蓝线的原因。
+                      indicator: UnderlineTabIndicator(
+                        borderSide: BorderSide(
+                          color: onHeader,
+                          width: 2,
+                        ),
+                      ),
+                      // 整格宽（原版默认值就是 tab，显式写出来防止
+                      // 主题或其他地方改动）。只包文字会和原版不一致。
+                      indicatorSize: TabBarIndicatorSize.tab,
                       // 去掉 Material 默认的水波纹、胶囊底色和点击高亮。
                       splashFactory: NoSplash.splashFactory,
                       overlayColor: WidgetStateProperty.all(
                         Colors.transparent,
                       ),
                       enableFeedback: false,
-                      // 每个 Tab 显式占满 48：Tab 自身默认 46，
-                      // 不指定的话文字会被按 46 的盒子居中，和外层 48
-                      // 的高度的下划线位置错开，看着文字偏上。
-                      tabs: [
-                        for (var i = 0; i < _kProfileTabs.length; i++)
-                          Tab(
-                            height: _kTabBarHeight,
-                            child: _ProfileTabLabel(
-                              label: _kProfileTabs[i],
-                              index: i,
-                              controller: _tab,
-                              color: scheme.primary,
-                            ),
-                          ),
+                      tabs: const [
+                        Tab(text: '回复'),
+                        Tab(text: '主题'),
+                        Tab(text: '徽章'),
+                        Tab(text: '投票'),
+                        Tab(text: '被提及'),
                       ],
                     ),
                   ),
@@ -947,109 +944,3 @@ class _HeaderBlur extends StatelessWidget {
   }
 }
 
-/// 不绘制任何东西的指示器。
-///
-/// 只是把 TabBar 自带的指示器顶掉 —— 下划线改由标签内部自己画，
-/// 见 [_ProfileTabLabel]。留 null 会退回主题默认的指示器。
-class _NoIndicator extends Decoration {
-  const _NoIndicator();
-
-  @override
-  BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
-      _NoIndicatorPainter();
-}
-
-class _NoIndicatorPainter extends BoxPainter {
-  @override
-  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {}
-}
-
-/// 个人主页五个标签的文案，顺序与 TabController 一致。
-const List<String> _kProfileTabs = <String>[
-  '回复',
-  '主题',
-  '徽章',
-  '投票',
-  '被提及',
-];
-
-/// 单个标签：文字 + 选中时位于文字正下方的圆角下划线。
-///
-/// 为什么不用 TabBar 自带的指示器：`TabBarIndicatorSize.label` 的宽度取
-/// `tabKeys[i].currentContext!.size!.width`，而这个 context 挂在包住整个
-/// [Tab] 的 KeyedSubtree 上。等宽（isScrollable: false）模式下 Tab 拿到的是
-/// 固定宽度约束，量出来的宽度并不等于文字宽度，线就会偏长、偏窄或偏左，
-/// 调 indicatorPadding / labelPadding 都只能凑近似值。
-///
-/// 这里改成自己量：外层 [IntrinsicWidth] 收出文字的真实宽度，Column 居中，
-/// 线宽严格等于文字宽度，三字的「被提及」自动比两字的宽。
-class _ProfileTabLabel extends StatelessWidget {
-  const _ProfileTabLabel({
-    required this.label,
-    required this.index,
-    required this.controller,
-    required this.color,
-  });
-
-  final String label;
-  final int index;
-  final TabController controller;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, _) {
-        // controller.animation 的值是标签索引的浮点位置：停在第 i 个时
-        // 恰好等于 i。1 - |value - i| 就是本标签的选中程度，切换过程中
-        // 连续的从 0 涨到 1，来回点都有过渡。
-        final value =
-            controller.animation?.value ?? controller.index.toDouble();
-        final t = (1 - (value - index).abs()).clamp(0.0, 1.0);
-        return SizedBox.expand(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.end,
-            mainAxisSize: MainAxisSize.max,
-            children: [
-              Center(
-                child: IntrinsicWidth(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // 文字样式由 TabBar 通过 DefaultTextStyle 注入，
-                      // 选中与未选中的颜色、字重都在那里插值。这里指定
-                      // 样式反而会和选中态脱节，所以只给对齐方式。
-                      Text(
-                        label,
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        softWrap: false,
-                      ),
-                      const SizedBox(height: 6),
-                      // 宽度来源于外层 IntrinsicWidth，严格等于文字宽度，
-                      // 两字标签就是两字宽，三字的「被提及」自动更宽。
-                      AnimatedOpacity(
-                        opacity: t,
-                        duration: const Duration(milliseconds: 150),
-                        child: Container(
-                          height: 2,
-                          decoration: BoxDecoration(
-                            color: color,
-                            borderRadius: BorderRadius.circular(1),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
