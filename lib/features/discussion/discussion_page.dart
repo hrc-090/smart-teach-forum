@@ -325,84 +325,135 @@ class _DiscussionPageState extends State<DiscussionPage> {
     if (mounted) setState(() {});
   }
 
-  /// 重新锚定后的落位。
+  /// 重新锚定后的落位：把第 [_anchor] 层滚进视野。
   ///
-  /// 重新锚定（跳转、换段）后旧的偏移指向的是上一段内容，必须清掉，
-  /// 否则会落在新段的随机位置。
+  /// 列表结构见 [_buildBody]：锚点是「已加载的最早一层」，所以偏移为 0
+  /// 表示最早一层贴视口顶；往下是后面的楼层，往上是「加载更早」和页头。
+  /// 这个结构本身是对的——短帖从顶部顺排、长帖能滚到底、末层贴底。
   ///
-  /// 列表结构见 [_buildBody]：锚点是「已加载的最早一层」，所以
-  ///   - 偏移 0 = 最早一层贴顶；
-  ///   - 负偏移 = 往上看「加载更早」和页头；
-  ///   - 正偏移 = 往下看后面的楼层。
+  /// 难点只在于「打开时怎么滚到上次读的那层」。SliverList 是懒构建的，
+  /// 目标楼层一开始根本没画出来，量不到它的位置。上一版死守「只用实测
+  /// 值」，量不到就退回归零，于是每次都停在顶部。
   ///
-  /// 落位只有三种，全都不靠估算内容高度：
-  /// - 要露页头（落在第 1 楼）：滚到最顶；
-  /// - 锚点后面没有内容了：滚到最底，让末层贴着底部，不要顶在最上面；
-  /// - 其余：锚点那一层贴住视口顶部，用它的 GlobalKey 量当前偏移现算。
+  /// 现在改成「估 → 跳 → 量 → 补」，最多五轮：
+  ///   1. 先用已画出来的楼层估个平均高度，按「第几层 × 平均高」跳过去；
+  ///   2. 跳完等一帧重建，目标楼层若已进视野，量它实际在屏幕上的位置；
+  ///   3. 差多少补多少，再等一帧；
+  ///   4. 误差小于 2px 就收工，五轮还不准就停在当前（不会再跑飞）。
   ///
-  /// 最后一种以前直接 `jumpTo(0)`，那是锚点还在「当前楼层」时的写法。
-  /// 锚点挪到最早一层之后，当前楼层离顶部有一段距离，必须加上这段距离。
-  /// 这里只用同一帧里楼层实测位置，不做任何跨帧外推——历史上算崩的地方
-  /// 全是外推。
+  /// 每一步量的都是「真实画出来的位置」，不做跨帧外推，所以误差不会像
+  /// 老实现那样越滚越离谱，只会一轮比一轮小。
   Future<void> _resetScrollToAnchor({bool showHeader = false}) async {
     if (!mounted) return;
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_scroll.hasClients) return;
 
-    final pos = _scroll.position;
-
-    // 1) 要露页头：直接滚到最顶。页头就在反向 sliver 的最远端。
-    if (showHeader) {
+    // 1) 要露页头：直接滚到最顶。
+    if (showHeader || _anchor <= 1) {
+      final pos = _scroll.position;
       final t = pos.minScrollExtent;
       if (pos.pixels != t) pos.jumpTo(t);
       _lastPixels = t;
       return;
     }
 
-    // 2) 锚点后面没内容：贴底，末层贴住屏幕下沿。
-    //
-    // 不再要求「后面没有更多要加载」。读到段末时 _hasMoreAfter 往往仍为
-    // true（只是还没去取），以前因为这一条不满足而落进「贴顶」分支，
-    // 末层就顶到最上面、下面一片空——长帖读到底看到的就是这个。
-    final bool noMoreBelow = _anchor >= _maxNumber;
-    if (noMoreBelow) {
-      final t = pos.maxScrollExtent;
-      if (pos.pixels != t) pos.jumpTo(t);
-      _lastPixels = t;
-      return;
+    // 2) 先估个位置跳过去，让目标楼层进入构建范围。
+    final pos = _scroll.position;
+    final guess = _estimateOffsetFor(_anchor);
+    if (guess != null) {
+      final t = guess.clamp(pos.minScrollExtent, pos.maxScrollExtent);
+      if ((pos.pixels - t).abs() > 1) pos.jumpTo(t);
     }
 
-    // 3) 中间楼层：让锚点那层贴住视口顶部。
+    // 3) 量实际位置、补差，最多五轮。
     //
-    // 锚点楼的 GlobalKey 已经渲染出来了，量它相对视口的位置，再加上当前
-    // 偏移就是目标偏移。同一帧内的实测值，不做跨帧推算。
-    final target = _offsetToShowFloor(_anchor);
-    if (target != null) {
-      final t = target.clamp(pos.minScrollExtent, pos.maxScrollExtent);
-      if (pos.pixels != t) pos.jumpTo(t);
-      _lastPixels = t;
-      return;
+    // 每轮都要求「上一步真的跳了」才继续：已经对齐就提前收工；连续两轮
+    // 都量不到目标楼层（比如跳过了头）就放弃，宁可停在原处也不乱跑。
+    var missed = 0;
+    for (var round = 0; round < 5; round++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scroll.hasClients) return;
+      final p = _scroll.position;
+      final delta = _deltaToShowFloor(_anchor);
+      if (delta == null) {
+        // 量不到：目标楼层还没建出来。跳了还没效果就再等一轮，
+        // 连等两轮都没有说明估算偏得太远，收手。
+        if (++missed >= 2) break;
+        continue;
+      }
+      missed = 0;
+      // 误差已经很小，把当前偏移记下来就结束。
+      if (delta.abs() <= 2) {
+        _lastPixels = p.pixels;
+        return;
+      }
+      final t = (p.pixels + delta).clamp(p.minScrollExtent, p.maxScrollExtent);
+      if ((p.pixels - t).abs() < 1) {
+        // 补偿量被滚动范围截断了（已经贴底或贴顶），再补也没用。
+        break;
+      }
+      p.jumpTo(t);
     }
 
-    // 量不到（那一层还没建出来）：退回归零。至少保证不是随机位置。
-    if (pos.pixels != 0) pos.jumpTo(0);
-    _lastPixels = 0;
+    if (mounted && _scroll.hasClients) {
+      _lastPixels = _scroll.position.pixels;
+    }
   }
 
-  /// 算出「让第 [number] 层的顶部贴住视口顶部」需要的滚动偏移。
+  /// 目标楼层顶部离视口顶部还有多远（正数表示还在下方，需要继续往下滚）。
   ///
-  /// 返回 null 表示这一层当前还没渲染出来，量不到。用同一帧的实测位置
-  /// 反推，不做跨帧外推——历史上算崩的地方都是外推。
-  double? _offsetToShowFloor(int number) {
-    if (!_scroll.hasClients) return null;
+  /// 返回 null 表示这一层当前没被构建出来，量不到。
+  double? _deltaToShowFloor(int number) {
     final box = _keys[number]?.currentContext?.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return null;
     final viewport = _scroll.position.context.storageContext.findRenderObject();
     if (viewport is! RenderBox || !viewport.attached) return null;
-    // 楼层顶部相对视口顶部的距离；当前偏移加上它就是目标偏移。
-    final dy = box.localToGlobal(Offset.zero).dy -
+    return box.localToGlobal(Offset.zero).dy -
         viewport.localToGlobal(Offset.zero).dy;
-    return _scroll.position.pixels + dy;
+  }
+
+  /// 粗估「让第 [number] 层贴住视口顶部」需要的偏移。
+  ///
+  /// 列表是懒构建的，目标楼层通常还没画出来，没法直接量。这里改用已经
+  /// 画出来的楼层反推：量出这些楼层跨越的总高度和楼层跨度，得到平均每层
+  /// 多高，再乘上目标楼层相对最早一层的序号。
+  ///
+  /// 估得准不准无所谓——它只负责把目标楼层「拽进」构建范围，后面几轮会
+  /// 用实测值把误差补掉。但也**不能偏大**：跳过头会让目标楼层跑到视口
+  /// 上方甚至被回收，反而量不到。所以只求贴近，不额外加余量。
+  double? _estimateOffsetFor(int number) {
+    final numbers = _sortedNumbers;
+    if (numbers.isEmpty) return null;
+    final first = numbers.first;
+
+    // 从已渲染楼层里取楼层跨度最大的两个，估平均高度。
+    var avg = 0.0;
+    var spanLo = 0;
+    var spanHi = 0;
+    double? loTop;
+    double? hiTop;
+    for (final n in numbers) {
+      final box = _keys[n]?.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+      final top = box.localToGlobal(Offset.zero).dy;
+      if (loTop == null || top < loTop) {
+        loTop = top;
+        spanLo = n;
+      }
+      if (hiTop == null || top > hiTop) {
+        hiTop = top;
+        spanHi = n;
+      }
+    }
+    if (loTop != null && hiTop != null && spanHi > spanLo) {
+      avg = (hiTop - loTop) / (spanHi - spanLo);
+    }
+    // 量不到任何楼层、或者算出来不合理时，用一个保守的经验值。
+    // 一层正文加头像行通常 150-400px，取 200 略微偏小：宁可差一点让第二
+    // 轮继续往下补，也不要跳过头把目标楼层甩到视口上方。
+    if (avg < 40) avg = 200;
+
+    return ((number - first) * avg).roundToDouble();
   }
 
   /// 静默刷新：只更新讨论元信息、就地替换同号楼层，绝不重建列表。
@@ -589,6 +640,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
     _earlierCooldownUntil = DateTime.now().add(const Duration(seconds: 2));
     // 插入前正看着哪一层。补偿时以它为准，画面才不会跳。
     final beforeTop = _currentFloor > 0 ? _currentFloor : _minNumber;
+    final beforeDelta = _deltaToShowFloor(beforeTop);
     try {
       final near = (from - 20).clamp(1, from - 1);
       final posts = await ForumService.instance
@@ -622,21 +674,24 @@ class _DiscussionPageState extends State<DiscussionPage> {
       // 恒等于 0，等于没修。
       await WidgetsBinding.instance.endOfFrame;
       if (mounted && _scroll.hasClients) {
-        final anchorBox =
-            _keys[beforeTop]?.currentContext?.findRenderObject();
-        if (anchorBox is RenderBox && anchorBox.attached) {
-          final want = _offsetToShowFloor(beforeTop);
-          if (want != null) {
+        final afterDelta = _deltaToShowFloor(beforeTop);
+        if (afterDelta != null && beforeDelta != null) {
+          // 基准层被新楼层往下顶了多远，就把偏移往回补多远，
+          // 它在屏幕上的位置就回到原处。
+          final shift = afterDelta - beforeDelta;
+          if (shift.abs() > 1) {
             final pos = _scroll.position;
-            final t = want.clamp(pos.minScrollExtent, pos.maxScrollExtent);
-            if ((pos.pixels - t).abs() > 1) pos.jumpTo(t);
+            final t = (pos.pixels + shift)
+                .clamp(pos.minScrollExtent, pos.maxScrollExtent);
+            pos.jumpTo(t);
             AppLogger.instance.debug(
               'scroll',
-              '前文插入：补偿 ${(pos.pixels - t).abs().toStringAsFixed(0)}px',
+              '前文插入：补偿 ${shift.toStringAsFixed(0)}px',
             );
+          } else {
+            AppLogger.instance.debug('scroll', '前文插入：位置未动（符合预期）');
           }
         } else {
-          // 基准层还没渲染出来（量不到），至少别让偏移跑到随机位置。
           AppLogger.instance.debug('scroll', '前文插入：基准层不可见，跳过补偿');
         }
       }
