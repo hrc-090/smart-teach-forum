@@ -13,6 +13,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart' as wva;
 
 import '../core/image_saver.dart';
+import '../core/logger.dart';
 import '../core/services/forum_service.dart';
 import '../core/services/github_repo_service.dart';
 import '../core/services/link_preview_service.dart';
@@ -269,6 +270,23 @@ class _HtmlContentState extends State<HtmlContent> {
     double width,
   ) {
     final blocks = splitTopLevelBlocks(segment);
+    // 诊断：这一层正文被切成了几块、每块的顶层标签是什么。
+    // 「文字叠成一片」要靠这份日志定位到底是没切到、还是切了仍被并渲染：
+    //   blocks>1 —— 切分生效，重叠若仍在，问题在单块内部（块里有嵌套块）
+    //   blocks==1 —— 这一段没有可切的顶层块，说明它本身就是一个大容器，
+    //                里面的块级兄弟仍会走 flutter_html 的摊平渲染。
+    AppLogger.instance.i(
+      'html_content',
+      '切块 len=${segment.length} blocks=${blocks.length}',
+      detail: blocks.length > 1
+          ? blocks
+              .take(6)
+              .map((b) => b.length > 60 ? '${b.substring(0, 60)}…' : b)
+              .join(' | ')
+          : (segment.length > 200
+              ? '${segment.substring(0, 200)}…'
+              : segment),
+    );
     // 一块一个控件：这是消除重叠的关键，不能为了省控件再把多个块合并
     // 回同一个 Html —— 那等于把问题原样搬回来。
     final out = <Widget>[];
@@ -301,6 +319,33 @@ class _HtmlContentState extends State<HtmlContent> {
     );
   }
 
+  /// 数一段 HTML 里「顶层」块级标签有几个。
+  ///
+  /// 这是判断切分有没有生效的直接依据：切干净之后每片应当恰好 1 个。
+  static int _countTopLevelBlocks(String html) {
+    final tagRe = RegExp(r'<(/)?([a-zA-Z][\w:-]*)([^>]*?)(/)?>');
+    const containers = {
+      'div', 'p', 'section', 'article', 'blockquote', 'ul', 'ol',
+      'table', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+      'figure', 'details',
+    };
+    var depth = 0;
+    var count = 0;
+    for (final m in tagRe.allMatches(html)) {
+      final closing = (m.group(1) ?? '') == '/';
+      final name = (m.group(2) ?? '').toLowerCase();
+      if (!containers.contains(name)) continue;
+      if (!closing) {
+        if (depth == 0) count++;
+        depth++;
+      } else {
+        depth--;
+        if (depth < 0) depth = 0;
+      }
+    }
+    return count;
+  }
+
   /// 懒挂载占位高度：按去标签后的字数估算行数。
   ///
   /// 只是给滚动条一个近似值——真正的误差由 [_LazyMount] 提前一屏挂载吸收。
@@ -329,8 +374,20 @@ class _HtmlContentState extends State<HtmlContent> {
     List<String> imageUrls, {
     bool selectable = false,
   }) {
+    // 诊断：这一片交出去时还带几个顶层块级标签。
+    // 正常应当是 1（切分生效）；若 >=2，说明切分没切干净，这些块仍会
+    // 在 flutter_html 里被摊平到同一行，叠字依旧。
+    final topLevel = _countTopLevelBlocks(segment);
+    AppLogger.instance.i(
+      'html_content',
+      'buildHtml len=${segment.length} topLevel=$topLevel',
+      detail: segment.length > 160
+          ? '${segment.substring(0, 160)}…'
+          : segment,
+    );
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+
 
     // 样式表只跟主题色和基础字号有关，但 _buildHtml 每渲染一段都会走一遍。
     // 一页正文几十段，每段都重新构造这 100 多个 Style、连带几十次
