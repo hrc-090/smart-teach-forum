@@ -1,7 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter_html/flutter_html.dart'
-    hide NavigationDecision, NavigationDelegate, NavigationRequest;
 import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html_parser;
 import 'package:flutter/material.dart';
 
 import 'tag_mention_chip.dart';
@@ -13,7 +12,6 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart' as wva;
 
 import '../core/image_saver.dart';
-import '../core/logger.dart';
 import '../core/services/forum_service.dart';
 import '../core/services/github_repo_service.dart';
 import '../core/services/link_preview_service.dart';
@@ -27,9 +25,19 @@ import 'quote_selection_controls.dart';
 
 /// 帖子正文 HTML 渲染。
 ///
-/// 特殊处理：
-/// - 楼层引用（PostMention）渲染为「回复图标 + 昵称」，点击跳转到对应楼层；
-/// - 普通链接、图片等按默认行为处理。
+/// 渲染管线是自建的，不走 flutter_html：正文先用 `package:html` 解析成
+/// DOM，再由 [_DomBlockReader] 遍历成一棵 Widget 树 —— 块级元素各自成块、
+/// 由 [Column] 纵向排列，行内元素聚合成 TextSpan 交给 [Text.rich]。
+///
+/// 为什么不用 flutter_html：3.0 把整棵树摊平成单棵 InlineSpan，块级元素
+/// 被降级成 WidgetSpan 塞进同一个 RichText，同层多个块级兄弟会在同一行里
+/// 互相压印，正文叠成一片。那是架构决定的，补样式补切分都堵不住。
+///
+/// 业务能力都在这一层保留：
+/// - 楼层引用（PostMention）→「回复图标 + 昵称」，点击看原文或跳楼层；
+/// - @用户提及、板块胶囊、黑幕、行内代码、上下标、删除线；
+/// - 图片（含懒加载地址回退）、代码块、分割线、表格、告警框、折叠块；
+/// - 长按拖选正文，选中后可「引用」。
 class HtmlContent extends StatefulWidget {
   const HtmlContent({
     Key? key,
@@ -254,56 +262,30 @@ class _HtmlContentState extends State<HtmlContent> {
     );
   }
 
-  /// 普通 HTML 段：按顶层块级元素切开，一块一个控件。
+  /// 把一段正文 HTML 渲染出来。
   ///
-  /// 切分不是可选的优化，而是正确性前提：flutter_html 3.0 把整棵树摊平成
-  /// 一棵 InlineSpan 树，块级元素被降级成 WidgetSpan 塞进同一个 RichText，
-  /// 同层多个块级兄弟会在同一行里互相压印，正文文字叠成一片。切到「一个
-  /// 片段只含一个顶层块」之后，块间换行由外层 Column 保证。
-  ///
-  /// 首块立即渲染，其余用 [_LazyMount] 等滚到屏幕附近再解析，长文首屏
-  /// 不用等整篇解析完。
+  /// 这里不做二次切分 —— 渲染层 [_DomBlockReader] 自己解析整段 DOM、
+  /// 自己把块级元素排成纵向列，切不切都与「块能否分开」无关了。
+  /// 保留 [_LazyMount] 只是为了让长文首屏不必等整段解析：
+  /// 首块立即渲染，其余滚到屏幕附近再建。
   List<Widget> _textBlocks(
     BuildContext context,
     String segment,
     List<String> imageUrls,
     double width,
   ) {
-    final blocks = splitTopLevelBlocks(segment);
-    // 诊断：这一层正文被切成了几块、每块的顶层标签是什么。
-    // 「文字叠成一片」要靠这份日志定位到底是没切到、还是切了仍被并渲染：
-    //   blocks>1 —— 切分生效，重叠若仍在，问题在单块内部（块里有嵌套块）
-    //   blocks==1 —— 这一段没有可切的顶层块，说明它本身就是一个大容器，
-    //                里面的块级兄弟仍会走 flutter_html 的摊平渲染。
-    AppLogger.instance.i(
-      'html_content',
-      '切块 len=${segment.length} blocks=${blocks.length}',
-      detail: blocks.length > 1
-          ? blocks
-              .take(6)
-              .map((b) => b.length > 60 ? '${b.substring(0, 60)}…' : b)
-              .join(' | ')
-          : (segment.length > 200
-              ? '${segment.substring(0, 200)}…'
-              : segment),
-    );
-    // 一块一个控件：这是消除重叠的关键，不能为了省控件再把多个块合并
-    // 回同一个 Html —— 那等于把问题原样搬回来。
-    final out = <Widget>[];
-    for (var i = 0; i < blocks.length; i++) {
-      final piece = blocks[i];
-      if (i == 0) {
-        out.add(_htmlWidget(context, piece, imageUrls, selectable: true));
-      } else {
-        out.add(_LazyMount(
-          key: ValueKey('lazy-block:${segment.hashCode}:$i'),
-          estimatedHeight: _estimateTextHeight(piece, width),
-          child: _htmlWidget(context, piece, imageUrls, selectable: true),
-        ));
-      }
-    }
-    return out;
+    final first = _htmlWidget(context, segment, imageUrls, selectable: true);
+    // 短段没必要套懒挂载，多一层 Key 反而拖慢。
+    if (segment.length < 1200) return <Widget>[first];
+    return <Widget>[
+      _LazyMount(
+        key: ValueKey('lazy-text:${segment.hashCode}'),
+        estimatedHeight: _estimateTextHeight(segment, width),
+        child: first,
+      ),
+    ];
   }
+
 
   Widget _htmlWidget(
     BuildContext context,
@@ -319,33 +301,6 @@ class _HtmlContentState extends State<HtmlContent> {
     );
   }
 
-  /// 数一段 HTML 里「顶层」块级标签有几个。
-  ///
-  /// 这是判断切分有没有生效的直接依据：切干净之后每片应当恰好 1 个。
-  static int _countTopLevelBlocks(String html) {
-    final tagRe = RegExp(r'<(/)?([a-zA-Z][\w:-]*)([^>]*?)(/)?>');
-    const containers = {
-      'div', 'p', 'section', 'article', 'blockquote', 'ul', 'ol',
-      'table', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-      'figure', 'details',
-    };
-    var depth = 0;
-    var count = 0;
-    for (final m in tagRe.allMatches(html)) {
-      final closing = (m.group(1) ?? '') == '/';
-      final name = (m.group(2) ?? '').toLowerCase();
-      if (!containers.contains(name)) continue;
-      if (!closing) {
-        if (depth == 0) count++;
-        depth++;
-      } else {
-        depth--;
-        if (depth < 0) depth = 0;
-      }
-    }
-    return count;
-  }
-
   /// 懒挂载占位高度：按去标签后的字数估算行数。
   ///
   /// 只是给滚动条一个近似值——真正的误差由 [_LazyMount] 提前一屏挂载吸收。
@@ -359,202 +314,24 @@ class _HtmlContentState extends State<HtmlContent> {
   
 
 
-/// 渲染一段普通 HTML。
+
+  /// 把一段 HTML 渲染成纵向排列的块。
   ///
-  /// flutter_html 3.0 去掉了 2.x 的 `customRender`：现在只能在扩展的
-  /// `matches`（拦不拦）和 `build`（出什么）两个钩子里做事，拿不到
-  /// 「已解析子控件」。正文这六类标签要么只用属性自绘，要么把整块内容
-  /// 自己接管，所以改用 [_RichTagExtension] 承载，业务逻辑逐段搬过来。
+  /// 这是整条链路的正确性核心：不用 flutter_html，而是自己用
+  /// `package:html` 解析 DOM、自己遍历、自己决定布局。原因见文件头
+  /// [HtmlContent] 的说明 —— flutter_html 3.0 把整棵树摊平成单棵
+  /// InlineSpan，块级兄弟必然互相压印，任何补丁都堵不住所有嵌套形态。
   ///
-  /// 注意这里只处理**行内**自定义节点：播放器 / 网盘卡这类需要原生控件
-  /// 或整块布局的节点已经在 [splitHtmlBlocks] 阶段切出去了。
+  /// 分割点是 HTML 规范里的块级 / 行内：块级元素各自产出独立 Widget，
+  /// 由 [Column] 纵向排列；行内元素聚合成 TextSpan 交给 [Text.rich]。
   Widget _buildHtml(
     BuildContext context,
     String segment,
     List<String> imageUrls, {
     bool selectable = false,
   }) {
-    // 诊断：这一片交出去时还带几个顶层块级标签。
-    // 正常应当是 1（切分生效）；若 >=2，说明切分没切干净，这些块仍会
-    // 在 flutter_html 里被摊平到同一行，叠字依旧。
-    final topLevel = _countTopLevelBlocks(segment);
-    AppLogger.instance.i(
-      'html_content',
-      'buildHtml len=${segment.length} topLevel=$topLevel',
-      detail: segment.length > 160
-          ? '${segment.substring(0, 160)}…'
-          : segment,
-    );
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-
-
-    // 样式表只跟主题色和基础字号有关，但 _buildHtml 每渲染一段都会走一遍。
-    // 一页正文几十段，每段都重新构造这 100 多个 Style、连带几十次
-    // withOpacity，纯属白烧 CPU —— 滑动时这些开销全落在 UI 线程上。
-    // 按「主题签名 + 字号」缓存，命中就直接复用。
-    final stylesKey = '${_signature(context, 0)}/$baseFontSize';
-    if (_styleCaches.length > 4) _styleCaches.remove(_styleCaches.keys.first);
-    final styles = _styleCaches[stylesKey] ??= <String, Style>{
-            'body': Style(
-              margin: const Margins(),
-              padding: const HtmlPaddings(),
-              fontSize: FontSize(baseFontSize),
-              lineHeight: const LineHeight(1.6),
-              color: scheme.onSurface,
-            ),
-            // 段落必须显式声明 block：flutter_html 3.0 靠 display 决定换行，
-            // 不写就按 inline 排，相邻段落会挤在同一行、文字互相压住。
-            'p': Style(
-              display: Display.block,
-              margin: Margins(left: Margin(0), top: Margin(4), right: Margin(0), bottom: Margin(4)),
-            ),
-            'div': Style(display: Display.block),
-            'a': Style(color: scheme.primary, textDecoration: TextDecoration.none),
-            // [details] 折叠块：flutter_html 不认这个标签，把 summary 当正文画，
-            // 这里至少让它单独成行、加粗，和下面的内容区分开。
-            'details': Style(
-              display: Display.block,
-              margin: Margins(left: Margin(0), top: Margin(6), right: Margin(0), bottom: Margin(6)),
-            ),
-            'summary': Style(
-              display: Display.block,
-              fontWeight: FontWeight.w600,
-              color: scheme.onSurfaceVariant,
-              margin: Margins(bottom: Margin(4)),
-            ),
-            'blockquote': Style(
-              backgroundColor: scheme.primary.withOpacity(0.09),
-              border: Border(
-                left: BorderSide(color: scheme.primary, width: 3),
-              ),
-              margin: Margins(left: Margin(0), top: Margin(8), right: Margin(0), bottom: Margin(8)),
-              padding: HtmlPaddings(left: HtmlPadding(12), top: HtmlPadding(8), right: HtmlPadding(12), bottom: HtmlPadding(8)),
-            ),
-            // 行内 code 用主色文字 + 淡底；深色下主色若偏暗，按底色提亮。
-            'code': Style(
-              backgroundColor: scheme.onSurface.withOpacity(isDark ? 0.10 : 0.09),
-              fontFamily: 'monospace',
-              color: isDark
-                  ? AppTokens.readableOn(scheme.primary, const Color(0xFF232623))
-                  : scheme.primary,
-            ),
-            // 代码块：浅色下保持「深底浅字」的终端观感；深色下换成比页面亮
-            // 一档的深灰，靠描边和正文区分，不再出现一块刺眼的浅色底。
-            'pre': Style(
-              backgroundColor: isDark
-                  ? const Color(0xFF1C1F1C)
-                  : scheme.onSurface.withOpacity(0.86),
-              color: isDark ? const Color(0xFFE6E9E6) : scheme.surface,
-              border: isDark
-                  ? Border.all(color: Colors.white.withOpacity(0.10), width: 0.8)
-                  : null,
-              padding: HtmlPaddings(left: HtmlPadding(12), top: HtmlPadding(12), right: HtmlPadding(12), bottom: HtmlPadding(12)),
-              margin: Margins(left: Margin(0), top: Margin(8), right: Margin(0), bottom: Margin(8)),
-            ),
-            'img': Style(margin: Margins(left: Margin(0), top: Margin(6), right: Margin(0), bottom: Margin(6))),
-            'table': Style(
-              border: Border.all(color: scheme.outline),
-              margin: Margins(left: Margin(0), top: Margin(8), right: Margin(0), bottom: Margin(8)),
-            ),
-            'td': Style(
-              border: Border.all(color: scheme.outline),
-              padding: HtmlPaddings(left: HtmlPadding(6), top: HtmlPadding(6), right: HtmlPadding(6), bottom: HtmlPadding(6)),
-            ),
-            'th': Style(
-              border: Border.all(color: scheme.outline),
-              padding: HtmlPaddings(left: HtmlPadding(6), top: HtmlPadding(6), right: HtmlPadding(6), bottom: HtmlPadding(6)),
-              backgroundColor: scheme.primary.withOpacity(0.08),
-              fontWeight: FontWeight.bold,
-            ),
-            'ul': Style(
-              display: Display.block,
-              margin: Margins(left: Margin(18), top: Margin(4), bottom: Margin(8)),
-              padding: const HtmlPaddings(),
-            ),
-            'ol': Style(
-              display: Display.block,
-              margin: Margins(left: Margin(18), top: Margin(4), bottom: Margin(8)),
-              padding: const HtmlPaddings(),
-            ),
-            // 项目符号放在首行内，避免列表项含卡片/多段内容时外侧符号垂直居中。
-            'li': Style(
-              display: Display.listItem,
-              listStylePosition: ListStylePosition.inside,
-            ),
-            // 上下标：flutter_html 默认不下移基线，只缩字号，看着像缩小正文。
-            // 这里用 verticalAlign 把下标压低、上标抬高，和网页一致。
-            'sub': Style(
-              fontSize: FontSize(0.78, Unit.em),
-              verticalAlign: VerticalAlign.sub,
-            ),
-            'sup': Style(
-              fontSize: FontSize(0.78, Unit.em),
-              verticalAlign: VerticalAlign.sup,
-            ),
-            // 分隔线：flutter_html 默认画 1px 纯黑，深色主题下完全看不见。
-            // d/27 里就有 25 条，统一改成跟主题走的中性色。
-            'hr': Style(
-              margin: Margins(left: Margin(0), top: Margin(12), right: Margin(0), bottom: Margin(12)),
-              width: Width(100, Unit.percent),
-              height: Height(1),
-              backgroundColor: scheme.onSurface.withOpacity(0.14),
-              display: Display.block,
-            ),
-            // 引用出处（<cite>）：默认只继承斜体，字号和正文一样，看不出是来源。
-            // 压一档并降到次要色，跟引用块里的内容区分开。
-            'cite': Style(
-              fontSize: FontSize(12.5),
-              color: scheme.onSurface.withOpacity(0.6),
-              fontStyle: FontStyle.italic,
-            ),
-            // 删除线：flutter_html 给 <del> 只设 textDecoration，没给颜色，
-            // TextDecoration 就退回默认黑，深色主题下是一条黑线压在深底上，
-            // 几乎看不见。这里把线的颜色绑到正文前景色。
-            'del': Style(
-              textDecoration: TextDecoration.lineThrough,
-              textDecorationColor: scheme.onSurface.withOpacity(0.75),
-            ),
-            's': Style(
-              textDecoration: TextDecoration.lineThrough,
-              textDecorationColor: scheme.onSurface.withOpacity(0.75),
-            ),
-            'strike': Style(
-              textDecoration: TextDecoration.lineThrough,
-              textDecorationColor: scheme.onSurface.withOpacity(0.75),
-            ),
-            'h1': Style(
-              display: Display.block,
-              fontSize: FontSize(22),
-              fontWeight: FontWeight.bold,
-            ),
-            'h2': Style(
-              display: Display.block,
-              fontSize: FontSize(20),
-              fontWeight: FontWeight.bold,
-            ),
-            'h3': Style(
-              display: Display.block,
-              fontSize: FontSize(18),
-              fontWeight: FontWeight.bold,
-            ),
-            'h4': Style(
-              display: Display.block,
-              fontSize: FontSize(16),
-              fontWeight: FontWeight.bold,
-            ),
-            'h5': Style(
-              display: Display.block,
-              fontSize: FontSize(15),
-              fontWeight: FontWeight.bold,
-            ),
-            'h6': Style(
-              display: Display.block,
-              fontSize: FontSize(14),
-              fontWeight: FontWeight.bold,
-            ),
-        };
-
     final env = _RenderCtx(
       scheme: scheme,
       isDark: isDark,
@@ -569,29 +346,11 @@ class _HtmlContentState extends State<HtmlContent> {
       widget: widget,
     );
 
-    final extensions = <HtmlExtension>[
-      _RichTagExtension((ctx) => _dispatchTag(ctx, env)),
-    ];
+    final parsed = _DomBlockReader(env, this).read(localizeHtmlLabels(segment));
 
-    final parsed = Html(
-      data: localizeHtmlLabels(segment),
-      onLinkTap: (url, attributes, element) {
-        _handleLink(context, url, imageUrls,
-            attributes: attributes, element: element);
-      },
-      shrinkWrap: false,
-      style: styles,
-      extensions: extensions,
-    );
-
-    // flutter_html 3.0 去掉了 `selectable` 参数（2.x 的 SelectableHtml
-    // 分支整个删了），正文改成 Text.rich 渲染。要保住「长按拖选正文」，
-    // 只能在外面套 SelectionArea —— 它把子树里的文字统一接管为可选中，
-    // 且不会像 SelectableText.rich 那样抢掉行内 WidgetSpan 的点击。
-    //
-    // 选中文字后的「引用」入口：3.0 没有 selectionControls，改用
-    // SelectionArea.onSelectionChanged 记下当前选中的文字，
-    // 再在 contextMenuBuilder 里出一个「引用」按钮。
+    // 长按拖选正文：SelectionArea 把子树里的文字统一接管为可选中，
+    // 且不像 SelectableText.rich 那样抢掉行内 WidgetSpan 的点击。
+    // 选中后的「引用」入口再由 contextMenuBuilder 补上。
     if (!selectable) return parsed;
     return _QuoteSelectionArea(
       onQuote: widget.onQuoteText,
@@ -599,324 +358,7 @@ class _HtmlContentState extends State<HtmlContent> {
     );
   }
 
-  /// 把当前节点的已渲染子内容取出来，给需要块级布局的标签（如 `<pre>`）用。
-  ///
-  /// 2.x 的 `customRender` 会直接给一个 `parsedChild`；3.0 里没有这个参数，
-  /// 但 `inlineSpanChildren` 在 build 阶段可用，放进 `Text.rich` 就能得到
-  /// 等价的、已经过样式计算的子内容。
-  Widget _childOf(ExtensionContext context) {
-    final children = context.inlineSpanChildren ?? const <InlineSpan>[];
-    return Text.rich(TextSpan(children: children));
-  }
-
-  /// 按标签名分发到对应的自绘实现。
-  Widget? _dispatchTag(ExtensionContext context, _RenderCtx env) {
-    switch (context.elementName) {
-      case 'hr':
-        return _hr(env.buildCtx, env, context);
-      case 'a':
-        return _a(env.buildCtx, env, context);
-      case 'pre':
-        return _pre(env.buildCtx, env, context);
-      case 'img':
-        return _img(env.buildCtx, env, context);
-      case 'span':
-        return _span(env.buildCtx, env, context);
-      case 'div':
-        return _div(env.buildCtx, env, context);
-    }
-    return null;
-  }
-
-  Widget? _hr(BuildContext buildCtx, _RenderCtx env, ExtensionContext context) {
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Container(
-        height: 1,
-        width: double.infinity,
-        color: env.scheme.onSurface.withOpacity(0.22),
-      ),
-    );
-  }
-
-
-  /// 拿不到用户名 / 板块 slug 时的降级渲染：当成普通链接文字画出来，
-  /// 点击仍交给 [_handleLink]。旧代码这里 `return null` 退回默认渲染，
-  /// 但 3.0 一旦接了这个标签就不能再退回，只能自己兜住。
-  Widget _fallbackLink(String label, String href, _RenderCtx env) {
-    final text = label.isNotEmpty ? label : href;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: href.isEmpty ? null : () => _handleLink(
-            env.buildCtx,
-            href,
-            env.imageUrls,
-          ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: env.baseFontSize,
-          color: env.scheme.primary,
-          decoration: href.isEmpty ? null : TextDecoration.underline,
-          decorationColor: env.scheme.primary.withOpacity(0.4),
-        ),
-      ),
-    );
-  }
-
-  Widget? _a(BuildContext buildCtx, _RenderCtx env, ExtensionContext context) {
-    // build 阶段 styledElement 一定有值（3.0 文档保证），
-    // 下面沿用旧代码的 tree.xxx 写法，改动面最小。
-    final tree = context.styledElement!;
-    final href = tree.attributes['href'] ?? '';
-    // 列表里的外链仍显示预览卡，但不能由块级切块处理：必须在完整的
-    // <ul>/<ol> 中渲染，否则项目符号与后续列表项都会错位。
-    if (_isListPreviewLink(tree, href)) {
-      final depth = _listDepth(tree.element);
-      final label = (tree.element?.text ?? '').trim();
-      return _LinkPreviewCard(
-          info: LinkPreviewInfo(url: href, label: label),
-          width: (MediaQuery.of(buildCtx).size.width -
-                  64 -
-                  depth * 20)
-              .clamp(180.0, 520.0),
-        );
-    }
-
-    // 用户提及（@某人）：class 是 UserMention，href 指到 /u/用户名。
-    // 必须在这里拦成独立 WidgetSpan，不能放给 flutter_html 默认渲染成
-    // 普通文字——外层是 SelectableText.rich，可选中文字上一点就弹
-    // 文本选择框，onLinkTap 根本收不到，用户就卡在选择框里了。
-    // 判据放宽成「href 指向站内 /u/」即可，不再要求特定 class：
-    // 不同 Flarum 扩展输出的提及 class 不一（UserMention / Mention /
-    // 甚至没有 class），只要还指到用户主页，就是 @提及。
-    final isUserMention = tree.elementClasses.contains('UserMention') ||
-        tree.elementClasses.contains('Mention') ||
-        _userRe.hasMatch(href);
-    if (isUserMention) {
-      // href 里的用户名可能是 URL 编码（中文名、含空格），
-      // 不解码拿去查接口必然查不到。
-      final uname = Uri.decodeComponent(
-          _userRe.firstMatch(href)?.group(1) ?? '').trim();
-      final label = (tree.element?.text ?? '').trim();
-      if (uname.isEmpty) {
-        // 拿不到用户名就按普通文字渲染，别把内容吞掉。
-        return _fallbackLink(label, '', env);
-      }
-      return GestureDetector(
-          onTap: () => env.onUserLink?.call(uname),
-          child: Text(
-            label.isNotEmpty ? label : '@$uname',
-            style: TextStyle(
-              fontSize: env.baseFontSize,
-              color: env.scheme.primary,
-            ),
-          ),
-        );
-    }
-
-    // 板块提及（[#板块] / TagMention）：href 指到 /t/板块slug。
-    // 不拦的话会被当成站外链接丢进应用内浏览器，而它其实是站内跳转。
-    if (tree.elementClasses.contains('TagMention')) {
-      final slug = _tagRe.firstMatch(href)?.group(1) ?? '';
-      final label = (tree.element?.text ?? '').trim();
-      if (slug.isEmpty || label.isEmpty) {
-        return _fallbackLink(label, href, env);
-      }
-      // TagMention--colored 的内联色写在 style="--color:#xxx" 上。
-      final style = tree.attributes['style'] ?? '';
-      final colorHex = RegExp(r'--color:\s*(#[0-9a-fA-F]{3,8})')
-              .firstMatch(style)
-              ?.group(1) ??
-          '';
-      // 图标挂在里面的 <i class="icon fas fa-shower"> 上，
-      // 名称在 <span class="TagMention-text"> 里（label 已取到整体文本）。
-      // fromFaClass 自己会按 token 从后往前找 fa- 前缀，
-      // 直接传整串 class（如 "icon fa-solid fa-globe"）即可。
-      final iconEl = tree.element?.querySelector('i');
-      final faClass = (iconEl?.attributes['class'] ?? '').trim();
-      return TagMentionChip(
-          name: label,
-          icon: TagIcons.fromFaClass(faClass),
-          color: colorFromHex(colorHex, fallback: env.scheme.primary),
-          onTap: env.onTagTap == null
-              ? null
-              : () => env.onTagTap!(slug, label, colorHex),
-        );
-    }
-
-    // 官网给的 class 有时会丢（不同 Flarum 扩展输出不一致），
-    // 只要 href 指到 /d/x/y 且带 data-id，就当作楼层提及处理。
-    final isMention = tree.elementClasses.contains('PostMention') ||
-        (tree.attributes['data-id'] != null &&
-            _floorRe.hasMatch(href));
-    if (!isMention) {
-      // 普通链接同样要拦。返回 null 会落回 flutter_html 默认渲染，
-      // 在 SelectableText.rich 里被包成可选中文字——点一下先弹文本
-      // 选择框，onLinkTap 收不到，链接就「点不动」了。
-      final label = (tree.element?.text ?? '').trim();
-      // 链接里可能只嵌了图片或其它元素，没有纯文本。这时把子内容
-      // 原样渲染出来，别顺手丢掉整块。
-      if (label.isEmpty) return _childOf(context);
-      // 没 href 的锚点（例如「登录后可见」扩展的
-      // `<a class="login2see_login">注册/登录</a>`）也要拦住。
-      // 以前这里 return null，交回 flutter_html 变成可选中文字，
-      // 点一下只弹文本选择框，看着就是「按钮点了没反应」。
-      if (href.isEmpty) {
-        final isLoginCue =
-            tree.elementClasses.any((c) => c.toLowerCase().contains('login'));
-        return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: isLoginCue ? () => env.onNeedLogin?.call() : null,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: env.baseFontSize,
-                fontWeight:
-                    isLoginCue ? FontWeight.w600 : FontWeight.normal,
-                color: env.scheme.primary,
-              ),
-            ),
-          );
-      }
-      return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => _handleLink(
-            buildCtx,
-            href,
-            env.imageUrls,
-            attributes: tree.attributes,
-            element: tree.element,
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: env.baseFontSize,
-              color: env.scheme.primary,
-              decoration: TextDecoration.underline,
-              decorationColor: env.scheme.primary.withOpacity(0.4),
-            ),
-          ),
-        );
-    }
-
-    final name = (tree.element?.text ?? '').trim();
-    // 被引用那条回复的帖子 ID，官网写在 data-id 上。
-    final quoteId = (tree.attributes['data-id'] ?? '').trim();
-
-    return _PostMentionInline(
-        name: name.isNotEmpty ? name : '原回复',
-        color: env.scheme.primary,
-        onTap: () {
-          // 点名字在上方弹窗看原文（官网行为）。
-          if (quoteId.isNotEmpty) {
-            _showQuoteDialog(
-              buildCtx,
-              name: name.isNotEmpty ? name : '原回复',
-              postId: quoteId,
-            );
-            return;
-          }
-          // 没有 data-id 的旧数据退回跳转楼层。
-          final m = _floorRe.firstMatch(href);
-          if (m == null) return;
-          final dId = m.group(1) ?? '';
-          final num = int.tryParse(m.group(2) ?? '') ?? 0;
-          if (dId.isNotEmpty) env.onFloorLink?.call(dId, num);
-        },
-      );
-  }
-
-  Widget? _pre(BuildContext buildCtx, _RenderCtx env, ExtensionContext context) {
-
-    final height = MediaQuery.of(buildCtx).size.height;
-    // max(50vh, 250)：小屏上 50vh 会低于 250，按 250 兜住。
-    final maxHeight = (height * 0.5).clamp(250.0, double.infinity);
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      child: SingleChildScrollView(
-        // 横向仍交给 Style 里的默认行为；这里只限纵向。
-        primary: false,
-        // 3.0 不再把已解析子控件递进来，自己把 inlineSpanChildren
-        // 组装成一段富文本。
-        child: _childOf(context),
-      ),
-    );
-  }
-
-  Widget? _img(BuildContext buildCtx, _RenderCtx env, ExtensionContext context) {
-
-    final attrs = context.attributes;
-    // FoF Upload + FancyBox 会输出懒加载图片：真实地址在
-    // data-lazy-src / data-src 里，src 为空。这里按优先级回退，
-    // 否则图片会被渲染成空白。
-    var src = attrs['src'] ?? '';
-    if (src.isEmpty) src = attrs['data-lazy-src'] ?? '';
-    if (src.isEmpty) src = attrs['data-src'] ?? '';
-    final url = resolveAssetUrl(src);
-    if (url.isEmpty) return _childOf(context);
-
-    final lower = url.toLowerCase();
-    // 数据 URI / SVG / asset 交给 flutter_html 默认渲染，避免误处理。
-    if (lower.startsWith('data:') ||
-        lower.endsWith('.svg') ||
-        url.startsWith('asset:')) {
-      // matches 已经把这类挡在扩展之外，这里只是兜底。
-      return _childOf(context);
-    }
-
-    var idx = env.imageUrls.indexOf(url);
-    if (idx < 0) idx = 0;
-    return _HtmlImage(
-        url: url,
-        inline: true,
-        onTap: () => env.onImageTap?.call(env.imageUrls, idx),
-      );
-  }
-
-  Widget? _span(BuildContext buildCtx, _RenderCtx env, ExtensionContext context) {
-
-    // 黑幕（s9e/bbcode 的 [spoiler]）：Web 端是 background:#444 +
-    // 透明文字，点一下才显示。这里复刻成同样的黑条，点击展开。
-    if (context.classes.contains('spoiler')) {
-      final text = (context.element?.text ?? '').trim();
-      if (text.isEmpty) return _childOf(context);
-      return _SpoilerInline(text: text, dark: env.isDark);
-    }
-    if (!context.classes.contains('st-tagxb')) return _childOf(context);
-    final name = context.attributes['data-name'] ?? '';
-    if (name.isEmpty) return _childOf(context);
-    final colorHex = context.attributes['data-color'] ?? '';
-    final href = context.attributes['data-url'] ?? '';
-    final slug = _tagRe.firstMatch(href)?.group(1) ?? '';
-    return TagMentionChip(
-        name: name,
-        icon: TagIcons.fromFaClass(context.attributes['data-icon'] ?? ''),
-        color: colorFromHex(colorHex, fallback: env.scheme.primary),
-        onTap: slug.isEmpty || env.onTagTap == null
-            ? null
-            : () => env.onTagTap!(slug, name, colorHex),
-      );
-  }
-
-  Widget? _div(BuildContext buildCtx, _RenderCtx env, ExtensionContext context) {
-
-    final theme = _alertTheme(context.classes.toList());
-    if (theme == null) return _childOf(context);
-    final text = (context.element?.text ?? '').trim();
-    if (text.isEmpty) return _childOf(context);
-    final width = (MediaQuery.of(buildCtx).size.width - 64)
-        .clamp(220.0, 560.0);
-    return _AlertBox(
-        text: text,
-        color: theme.color,
-        icon: theme.icon,
-        width: width,
-      );
-  }
-
-
+  /// 正文里的链接点击：分派到楼层 / 用户 / 图片 / 外链。
   void _handleLink(
     BuildContext context,
     String? url,
@@ -988,6 +430,912 @@ class _HtmlContentState extends State<HtmlContent> {
       );
     }
   }
+
+
+
+/// 把 HTML 解析成 DOM，再渲染成纵向排列的 Widget。
+///
+/// 这是替代 flutter_html 的核心：不经过任何「整棵树摊平成 InlineSpan」的
+/// 路径，块级元素每个都产出独立 Widget 交给 [Column] 排，行内元素聚合成
+/// [TextSpan] 交给 [Text.rich]。分割点是 HTML 规范里的块级 / 行内，不存在
+/// 「切不干净就叠字」的模糊地带。
+///
+/// 业务钩子都收在 [_RenderCtx] 里，这个类只负责「长什么样、怎么排」。
+class _DomBlockReader {
+  _DomBlockReader(this.env, this.owner);
+
+  final _RenderCtx env;
+  final _HtmlContentState owner;
+
+  ColorScheme get scheme => env.scheme;
+  bool get isDark => env.isDark;
+  double get fontSize => env.baseFontSize;
+
+  /// 正文行高倍数。
+  static const double _lineHeight = 1.6;
+
+  /// 入口。解析失败或空内容时退回纯文本，绝不返回空白。
+  Widget read(String html) {
+    dom.Document doc;
+    try {
+      doc = html_parser.parse(html);
+    } catch (_) {
+      return _plain(html);
+    }
+    final body = doc.body;
+    if (body == null) return _plain(html);
+    final blocks = _blocksOf(body.nodes, _ListKind.none);
+    if (blocks.isEmpty) {
+      final text = body.text.trim();
+      if (text.isEmpty) return const SizedBox.shrink();
+      return Text(text, style: _bodyStyle());
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: blocks,
+    );
+  }
+
+  Widget _plain(String html) {
+    final text = html.replaceAll(RegExp(r'<[^>]*>'), '').trim();
+    if (text.isEmpty) return const SizedBox.shrink();
+    return Text(text, style: _bodyStyle());
+  }
+
+  TextStyle _bodyStyle() => TextStyle(
+        fontSize: fontSize,
+        height: _lineHeight,
+        color: scheme.onSurface,
+      );
+
+  /// 把一组节点渲染成纵向排列的块。相邻的行内节点先攒成一段，只有块级
+  /// 元素才打断段落单独成块 —— 这是页面能正常分行的根本。
+  List<Widget> _blocksOf(List<dom.Node> nodes, _ListKind listKind) {
+    final out = <Widget>[];
+    var run = <InlineSpan>[];
+
+    void flush() {
+      if (run.isEmpty) return;
+      final spans = List<InlineSpan>.from(run);
+      run = <InlineSpan>[];
+      if (spans.every(
+        (s) => s is TextSpan && (s.text ?? '').trim().isEmpty,
+      )) {
+        return;
+      }
+      out.add(Text.rich(
+        TextSpan(style: _bodyStyle(), children: spans),
+        softWrap: true,
+      ));
+    }
+
+    for (final node in nodes) {
+      if (node is dom.Text) {
+        final raw = node.text;
+        if (raw.trim().isEmpty) {
+          if (run.isNotEmpty && raw.contains(' ')) {
+            run.add(const TextSpan(text: ' '));
+          }
+          continue;
+        }
+        run.add(TextSpan(text: _squash(raw)));
+        continue;
+      }
+      if (node is! dom.Element) continue;
+      final tag = node.localName?.toLowerCase() ?? '';
+
+      if (_blockTags.contains(tag)) {
+        flush();
+        final w = _renderBlock(node, tag, listKind);
+        if (w != null) out.add(w);
+        continue;
+      }
+      final span = _inlineSpan(node, tag, const _CumStyle());
+      if (span != null) run.add(span);
+    }
+    flush();
+    return out;
+  }
+
+  /// HTML 源码里的换行不该在正文里体现成空行，压成一个空格。
+  static String _squash(String t) =>
+      t.replaceAll(RegExp(r'[ \t\r\n]+'), ' ');
+
+  /// 自己成块、由 Column 纵向排列的标签。
+  static const Set<String> _blockTags = {
+    'p', 'div', 'section', 'article', 'header', 'footer', 'main', 'aside',
+    'nav', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'blockquote',
+    'pre', 'table', 'figure', 'figcaption', 'details', 'summary', 'hr',
+    'dl', 'dt', 'dd', 'address', 'fieldset', 'form',
+  };
+
+  Widget? _renderBlock(dom.Element el, String tag, _ListKind listKind) {
+    switch (tag) {
+      case 'hr':
+        return _hr();
+      case 'h1':
+      case 'h2':
+      case 'h3':
+      case 'h4':
+      case 'h5':
+      case 'h6':
+        return _heading(el, tag);
+      case 'ul':
+        return _list(el, _ListKind.bullet);
+      case 'ol':
+        return _list(el, _ListKind.number);
+      case 'blockquote':
+        return _blockquote(el);
+      case 'pre':
+        return _pre(el);
+      case 'table':
+        return _table(el);
+      case 'details':
+        return _details(el);
+      case 'summary':
+      case 'dt':
+        return _para(el, bold: true);
+      case 'dd':
+        return Padding(
+          padding: const EdgeInsets.only(left: 16, bottom: 4),
+          child: _para(el),
+        );
+      case 'p':
+        return _para(el);
+      default:
+        return _container(el);
+    }
+  }
+
+  /// 通用容器（div / section / figure ...）：内部还有块级子节点就继续
+  /// 纵向排，否则当一段文字。
+  Widget? _container(dom.Element el) {
+    // alert 提示框（BBCode [AWARNING] 系列）：整块接管成带色底的横幅，
+    // 不再按普通容器排版。必须在递归子节点之前判断，否则里面的
+    // <p> 会先被拆成普通段落。
+    final alert = _alertTheme(el.classes.toList());
+    if (alert != null) {
+      final text = el.text.trim();
+      if (text.isNotEmpty) {
+        final w = (MediaQuery.of(env.buildCtx).size.width - 64)
+            .clamp(220.0, 560.0);
+        return _AlertBox(
+          text: text,
+          color: alert.color,
+          icon: alert.icon,
+          width: w,
+        );
+      }
+    }
+    final hasBlock = el.nodes.any(
+      (n) => n is dom.Element && _blockTags.contains(n.localName ?? ''),
+    );
+    final align = _textAlign(el);
+    if (hasBlock) {
+      final children = _blocksOf(el.nodes, _ListKind.none);
+      if (children.isEmpty) return null;
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: children,
+        ),
+      );
+    }
+    final spans = _inlineChildrenOf(el);
+    if (spans.isEmpty) return null;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Text.rich(
+        TextSpan(style: _bodyStyle(), children: spans),
+        textAlign: align,
+        softWrap: true,
+      ),
+    );
+  }
+
+  TextAlign? _textAlign(dom.Element el) {
+    final s = (el.attributes['style'] ?? '').toLowerCase();
+    if (s.contains('text-align')) {
+      if (s.contains('center')) return TextAlign.center;
+      if (s.contains('right')) return TextAlign.right;
+      if (s.contains('left')) return TextAlign.left;
+    }
+    final cls = el.classes.map((c) => c.toLowerCase());
+    if (cls.contains('text-center') || cls.contains('centered')) {
+      return TextAlign.center;
+    }
+    return null;
+  }
+
+  Widget _hr() => Container(
+        height: 1,
+        margin: const EdgeInsets.symmetric(vertical: 12),
+        color: scheme.onSurface.withOpacity(0.14),
+      );
+
+  Widget _heading(dom.Element el, String tag) {
+    const sizes = {
+      'h1': 22.0,
+      'h2': 20.0,
+      'h3': 18.0,
+      'h4': 16.0,
+      'h5': 15.0,
+      'h6': 14.0,
+    };
+    final spans = _inlineChildrenOf(el);
+    if (spans.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10, bottom: 4),
+      child: Text.rich(
+        TextSpan(
+          style: TextStyle(
+            fontSize: sizes[tag] ?? fontSize,
+            height: 1.35,
+            fontWeight: FontWeight.bold,
+            color: scheme.onSurface,
+          ),
+          children: spans,
+        ),
+        softWrap: true,
+      ),
+    );
+  }
+
+  Widget? _para(dom.Element el, {bool bold = false}) {
+    final spans = _inlineChildrenOf(el);
+    if (spans.isEmpty) return null;
+    final style = bold
+        ? _bodyStyle().copyWith(fontWeight: FontWeight.w600)
+        : _bodyStyle();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Text.rich(
+        TextSpan(style: style, children: spans),
+        textAlign: _textAlign(el),
+        softWrap: true,
+      ),
+    );
+  }
+
+  Widget _pre(dom.Element el) {
+    final code = el.text.replaceAll(RegExp(r'^\n+'), '').trimRight();
+    if (code.isEmpty) return const SizedBox.shrink();
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isDark
+            ? const Color(0xFF1C1F1C)
+            : scheme.onSurface.withOpacity(0.86),
+        borderRadius: BorderRadius.circular(6),
+        border: isDark
+            ? Border.all(color: Colors.white.withOpacity(0.10), width: 0.8)
+            : null,
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Text(
+          code,
+          style: TextStyle(
+            fontFamily: 'monospace',
+            fontSize: fontSize - 1,
+            height: 1.45,
+            color: isDark ? const Color(0xFFE6E9E6) : scheme.surface,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _blockquote(dom.Element el) {
+    final children = _blocksOf(el.nodes, _ListKind.none);
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      decoration: BoxDecoration(
+        color: scheme.primary.withOpacity(0.09),
+        border: Border(left: BorderSide(color: scheme.primary, width: 3)),
+      ),
+      child: children.isEmpty
+          ? const SizedBox.shrink()
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: children,
+            ),
+    );
+  }
+
+  Widget _list(dom.Element el, _ListKind kind) {
+    var n = int.tryParse(el.attributes['start'] ?? '') ?? 1;
+    final items = <Widget>[];
+    for (final child in el.children) {
+      final name = child.localName?.toLowerCase() ?? '';
+      if (name != 'li') {
+        final w = _renderBlock(child, name, kind);
+        if (w != null) items.add(w);
+        continue;
+      }
+      final bullet = kind == _ListKind.number ? '$n.' : '•';
+      n++;
+      items.add(_listItem(child, bullet));
+    }
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, top: 4, bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: items,
+      ),
+    );
+  }
+
+  Widget _listItem(dom.Element li, String bullet) {
+    final hasBlock = li.nodes.any(
+      (n) => n is dom.Element && _blockTags.contains(n.localName ?? ''),
+    );
+    Widget body;
+    if (hasBlock) {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: _blocksOf(li.nodes, _ListKind.none),
+      );
+    } else {
+      body = Text.rich(
+        TextSpan(style: _bodyStyle(), children: _inlineChildrenOf(li)),
+        softWrap: true,
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 20, child: Text(bullet, style: _bodyStyle())),
+          Expanded(child: body),
+        ],
+      ),
+    );
+  }
+
+  Widget _table(dom.Element el) {
+    final rows = <Widget>[];
+    for (final tr in el.querySelectorAll('tr')) {
+      final cells = <Widget>[];
+      for (final cell in tr.children) {
+        final name = cell.localName?.toLowerCase() ?? '';
+        if (name != 'td' && name != 'th') continue;
+        final isHead = name == 'th';
+        cells.add(Flexible(
+          child: Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              border: Border.all(color: scheme.outline, width: 0.8),
+              color: isHead ? scheme.primary.withOpacity(0.08) : null,
+            ),
+            child: Text.rich(
+              TextSpan(
+                style: _bodyStyle().copyWith(
+                  fontWeight: isHead ? FontWeight.bold : null,
+                ),
+                children: _inlineChildrenOf(cell),
+              ),
+              softWrap: true,
+            ),
+          ),
+        ));
+      }
+      if (cells.isEmpty) continue;
+      rows.add(Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: cells,
+      ));
+    }
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: rows,
+      ),
+    );
+  }
+
+  Widget _details(dom.Element el) {
+    dom.Element? summary;
+    for (final c in el.children) {
+      if ((c.localName ?? '') == 'summary') {
+        summary = c;
+        break;
+      }
+    }
+    final title = summary?.text.trim() ?? '详情';
+    final bodyNodes = summary == null
+        ? el.nodes
+        : el.nodes.where((n) => n != summary).toList();
+    final children = _blocksOf(bodyNodes, _ListKind.none);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Theme(
+        data: Theme.of(env.buildCtx)
+            .copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: const EdgeInsets.only(bottom: 6),
+          title: Text(
+            title.isEmpty ? '详情' : title,
+            style: _bodyStyle().copyWith(
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          children: children,
+        ),
+      ),
+    );
+  }
+
+  /// 把一个元素的子节点渲染成行内序列。
+  List<InlineSpan> _inlineChildrenOf(dom.Element el) {
+    final out = <InlineSpan>[];
+    _collect(el.nodes, const _CumStyle(), out);
+    return out;
+  }
+
+  /// 递归收集行内内容。[inherited] 沿树向下累积，值传递所以嵌套不污染。
+  void _collect(
+    List<dom.Node> nodes,
+    _CumStyle inherited,
+    List<InlineSpan> out,
+  ) {
+    for (final node in nodes) {
+      if (node is dom.Text) {
+        final t = _squash(node.text);
+        if (t.trim().isEmpty) {
+          if (out.isNotEmpty && t.contains(' ')) {
+            out.add(const TextSpan(text: ' '));
+          }
+          continue;
+        }
+        out.add(TextSpan(text: t, style: inherited.toTextStyle(scheme, isDark)));
+        continue;
+      }
+      if (node is! dom.Element) continue;
+      final tag = node.localName?.toLowerCase() ?? '';
+      if (_blockTags.contains(tag) && tag != 'br') {
+        _collect(node.nodes, inherited, out);
+        continue;
+      }
+      final span = _inlineSpan(node, tag, inherited);
+      if (span != null) out.add(span);
+    }
+  }
+
+  InlineSpan? _inlineSpan(dom.Element el, String tag, _CumStyle inherited) {
+    switch (tag) {
+      case 'br':
+        return const TextSpan(text: '\n');
+      case 'strong':
+      case 'b':
+        return _wrap(el, inherited.bold());
+      case 'em':
+      case 'i':
+        return _wrap(el, inherited.italic());
+      case 'u':
+        return _wrap(el, inherited.underline());
+      case 'del':
+      case 's':
+      case 'strike':
+        return _wrap(el, inherited.strike());
+      case 'code':
+        return _wrap(el, inherited.code());
+      case 'sub':
+        return _wrap(el, inherited.sub());
+      case 'sup':
+        return _wrap(el, inherited.sup());
+      case 'cite':
+        return _wrap(el, inherited.cite());
+      case 'span':
+        final chip = _tagChip(el, inherited);
+        if (chip != null) return chip;
+        final spoiler = _spoiler(el);
+        if (spoiler != null) return spoiler;
+        return _wrap(el, inherited.withStyle(el.attributes['style']));
+      case 'a':
+        return _anchor(el, inherited);
+      case 'img':
+        return _image(el);
+      default:
+        return _wrap(el, inherited);
+    }
+  }
+
+  /// 把元素内容包成一段带样式的行内。
+  InlineSpan? _wrap(
+    dom.Element el,
+    _CumStyle next,
+  ) {
+    // 样式已经由 [_collect] 逐段合并进每个 TextSpan 的 style 里，
+    // 这里只负责把结果收成一个节点：单节点直接返回，避免无谓嵌套。
+    final out = <InlineSpan>[];
+    _collect(el.nodes, next, out);
+    if (out.isEmpty) return null;
+    if (out.length == 1) return out.first;
+    return TextSpan(children: out);
+  }
+
+  /// `<a>`：分派到各业务钩子。
+  InlineSpan? _anchor(dom.Element el, _CumStyle inherited) {
+    final href = el.attributes['href'] ?? '';
+    final label = el.text.trim();
+    final cls = el.classes.map((c) => c.toLowerCase()).toSet();
+
+    // 楼层引用。
+    if (cls.contains('postmention') ||
+        (el.attributes['data-id'] != null && _floorRe.hasMatch(href))) {
+      final name = label.isNotEmpty ? label : '原回复';
+      final postId = (el.attributes['data-id'] ?? '').trim();
+      return WidgetSpan(
+        alignment: PlaceholderAlignment.middle,
+        child: _PostMentionInline(
+          name: name,
+          color: scheme.primary,
+          onTap: () => owner._handleLink(
+            env.buildCtx,
+            href,
+            env.imageUrls,
+            attributes: el.attributes,
+            element: el,
+          ),
+        ),
+      );
+    }
+
+    // @用户。
+    if (cls.contains('usermention') ||
+        cls.contains('mention') ||
+        _userRe.hasMatch(href)) {
+      final uname = Uri.decodeComponent(
+        _userRe.firstMatch(href)?.group(1) ?? '',
+      ).trim();
+      final text = label.isNotEmpty ? label : (uname.isEmpty ? '' : '@$uname');
+      if (text.isEmpty) return null;
+      return WidgetSpan(
+        alignment: PlaceholderAlignment.middle,
+        child: GestureDetector(
+          onTap: uname.isEmpty ? null : () => env.onUserLink?.call(uname),
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: fontSize,
+              color: scheme.primary,
+              height: 1.2,
+            ),
+          ),
+        ),
+      );
+    }
+
+    // 板块提及。
+    if (cls.contains('tagmention')) {
+      final slug = _tagRe.firstMatch(href)?.group(1) ?? '';
+      final style = el.attributes['style'] ?? '';
+      final colorHex =
+          RegExp(r'--color:\s*(#[0-9a-fA-F]{3,8})').firstMatch(style)?.group(1) ??
+              '';
+      final iconEl = el.querySelector('i');
+      if (label.isEmpty) return null;
+      return WidgetSpan(
+        alignment: PlaceholderAlignment.middle,
+        child: TagMentionChip(
+          name: label,
+          icon: TagIcons.fromFaClass(iconEl?.attributes['class'] ?? ''),
+          color: colorFromHex(colorHex, fallback: scheme.primary),
+          onTap: slug.isEmpty || env.onTagTap == null
+              ? null
+              : () => env.onTagTap!(slug, label, colorHex),
+        ),
+      );
+    }
+
+    // 列表里的普通外链：显示成预览卡。必须在这里拦下，否则会被当成
+    // 普通行内链接，卡片样式全丢。
+    if (_isListPreviewLink(el, href)) {
+      final depth = _listDepth(el);
+      return WidgetSpan(
+        alignment: PlaceholderAlignment.middle,
+        child: _LinkPreviewCard(
+          info: LinkPreviewInfo(url: href, label: label),
+          width: (MediaQuery.of(env.buildCtx).size.width - 64 - depth * 20)
+              .clamp(180.0, 520.0),
+        ),
+      );
+    }
+
+    // 普通链接：保持行内，用 recognizer 接管点击。
+    if (label.isEmpty) {
+      final inner = <InlineSpan>[];
+      _collect(el.nodes, inherited, inner);
+      if (inner.isEmpty) return null;
+      return inner.length == 1 ? inner.first : TextSpan(children: inner);
+    }
+    final isLogin =
+        el.classes.any((c) => c.toLowerCase().contains('login'));
+    return TextSpan(
+      text: label,
+      style: TextStyle(
+        fontSize: fontSize,
+        height: _lineHeight,
+        color: scheme.primary,
+        decoration: href.isEmpty ? null : TextDecoration.underline,
+        decorationColor: scheme.primary.withOpacity(0.4),
+      ),
+      recognizer: _TapLinkRecognizer(
+        href: href,
+        onNeedLogin: env.onNeedLogin,
+        onLink: () => owner._handleLink(
+          env.buildCtx,
+          href,
+          env.imageUrls,
+          attributes: el.attributes,
+          element: el,
+        ),
+      ),
+    );
+  }
+
+  /// s9e 黑幕。
+  InlineSpan? _spoiler(dom.Element el) {
+    if (!el.classes.any((c) => c.toLowerCase() == 'spoiler')) return null;
+    final text = el.text.trim();
+    if (text.isEmpty) return null;
+    return WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: _SpoilerInline(text: text, dark: isDark),
+    );
+  }
+
+  /// 板块胶囊（st-tagxb 扩展输出）。
+  InlineSpan? _tagChip(dom.Element el, _CumStyle inherited) {
+    if (!el.classes.any((c) => c.toLowerCase() == 'st-tagxb')) return null;
+    final name = el.attributes['data-name'] ?? '';
+    if (name.isEmpty) return null;
+    final colorHex = el.attributes['data-color'] ?? '';
+    final href = el.attributes['data-url'] ?? '';
+    final slug = _tagRe.firstMatch(href)?.group(1) ?? '';
+    return WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: TagMentionChip(
+        name: name,
+        icon: TagIcons.fromFaClass(el.attributes['data-icon'] ?? ''),
+        color: colorFromHex(colorHex, fallback: scheme.primary),
+        onTap: slug.isEmpty || env.onTagTap == null
+            ? null
+            : () => env.onTagTap!(slug, name, colorHex),
+      ),
+    );
+  }
+
+  InlineSpan? _image(dom.Element el) {
+    var src = el.attributes['src'] ?? '';
+    if (src.isEmpty) src = el.attributes['data-lazy-src'] ?? '';
+    if (src.isEmpty) src = el.attributes['data-src'] ?? '';
+    if (src.isEmpty) return null;
+    final url = resolveAssetUrl(src);
+    if (url.isEmpty) return null;
+    final lower = url.toLowerCase();
+    if (lower.startsWith('data:') ||
+        lower.endsWith('.svg') ||
+        url.startsWith('asset:')) {
+      return null;
+    }
+    var idx = env.imageUrls.indexOf(url);
+    if (idx < 0) idx = 0;
+    return WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: _HtmlImage(
+        url: url,
+        inline: true,
+        onTap: () => env.onImageTap?.call(env.imageUrls, idx),
+      ),
+    );
+  }
+
+  static final RegExp _floorRe = RegExp(r'/d/(\d+)(?:/(\d+))?');
+  static final RegExp _userRe = RegExp(r'/u/([^/?#]+)');
+  static final RegExp _tagRe = RegExp(r'/t/([^/?#]+)');
+}
+
+enum _ListKind { none, bullet, number }
+
+/// 行内样式沿树向下累积的载体。值传递，不改已传出的对象。
+class _CumStyle {
+  const _CumStyle({
+    this.strong = false,
+    this.em = false,
+    this.underline = false,
+    this.strike = false,
+    this.code = false,
+    this.sub = false,
+    this.sup = false,
+    this.cite = false,
+    this.styleAttr,
+  });
+
+  final bool strong;
+  final bool em;
+  final bool underline;
+  final bool strike;
+  final bool code;
+  final bool sub;
+  final bool sup;
+  final bool cite;
+  final String? styleAttr;
+
+  _CumStyle bold() => _copy(strong: true);
+  _CumStyle italic() => _copy(em: true);
+  _CumStyle under() => _copy(underline: true);
+  _CumStyle lineThrough() => _copy(strike: true);
+  _CumStyle mono() => _copy(code: true);
+  _CumStyle lower() => _copy(sub: true);
+  _CumStyle upper() => _copy(sup: true);
+  _CumStyle quote() => _copy(cite: true);
+
+  _CumStyle withStyle(String? s) => _copy(styleAttr: s);
+
+  _CumStyle _copy({
+    bool? strong,
+    bool? em,
+    bool? underline,
+    bool? strike,
+    bool? code,
+    bool? sub,
+    bool? sup,
+    bool? cite,
+    String? styleAttr,
+  }) =>
+      _CumStyle(
+        strong: strong ?? this.strong,
+        em: em ?? this.em,
+        underline: underline ?? this.underline,
+        strike: strike ?? this.strike,
+        code: code ?? this.code,
+        sub: sub ?? this.sub,
+        sup: sup ?? this.sup,
+        cite: cite ?? this.cite,
+        styleAttr: styleAttr ?? this.styleAttr,
+      );
+
+  /// 没有额外样式时返回 null，减少 TextSpan 嵌套。
+  TextStyle? toTextStyle(ColorScheme scheme, bool isDark) {
+    final hasColor = _inlineColor() != null;
+    final hasSize = _inlineSize() != null;
+    if (!strong &&
+        !em &&
+        !underline &&
+        !strike &&
+        !code &&
+        !sub &&
+        !sup &&
+        !cite &&
+        !hasColor &&
+        !hasSize) {
+      return null;
+    }
+    var style = TextStyle();
+    if (strong) style = style.merge(const TextStyle(fontWeight: FontWeight.bold));
+    if (em) style = style.merge(const TextStyle(fontStyle: FontStyle.italic));
+    if (underline) {
+      style = style.merge(const TextStyle(textDecoration: TextDecoration.underline));
+    }
+    if (strike) {
+      style = style.merge(TextStyle(
+        decoration: TextDecoration.lineThrough,
+        decorationColor: scheme.onSurface.withOpacity(0.75),
+      ));
+    }
+    final color = _inlineColor();
+    if (color != null) style = style.merge(TextStyle(color: color));
+    if (code) {
+      style = style.merge(TextStyle(
+        fontFamily: 'monospace',
+        backgroundColor: scheme.onSurface.withOpacity(isDark ? 0.10 : 0.09),
+        color: isDark
+            ? AppTokens.readableOn(scheme.primary, const Color(0xFF232623))
+            : scheme.primary,
+      ));
+    }
+    // 上下标只缩字号。TextStyle 没有基线偏移能力，真正的下移/上抬
+    // 要靠 WidgetSpan 包一个 Transform，这里按「缩小 + 不改行高」处理，
+    // 视觉上已能和正文区分，且不会撑破行距。
+    if (sub) {
+      style = style.merge(const TextStyle(fontSize: 11.5));
+    }
+    if (sup) {
+      style = style.merge(const TextStyle(fontSize: 11.5));
+    }
+    if (cite) {
+      style = style.merge(TextStyle(
+        fontSize: 12.5,
+        color: scheme.onSurface.withOpacity(0.6),
+        fontStyle: FontStyle.italic,
+      ));
+    }
+    final size = _inlineSize();
+    if (size != null) style = style.merge(TextStyle(fontSize: size));
+    return style;
+  }
+
+  Color? _inlineColor() {
+    final s = styleAttr;
+    if (s == null) return null;
+    final m = RegExp(r'color:\s*([#\w(),.\s%]+)').firstMatch(s);
+    if (m == null) return null;
+    final v = m.group(1)!.trim();
+    if (v.startsWith('#')) return colorFromHex(v);
+    switch (v.toLowerCase()) {
+      case 'red':
+        return const Color(0xFFE5484D);
+      case 'green':
+        return const Color(0xFF30A46C);
+      case 'blue':
+        return const Color(0xFF3E63DD);
+      case 'orange':
+        return const Color(0xFFF76B15);
+      case 'yellow':
+        return const Color(0xFFFFB224);
+      case 'purple':
+        return const Color(0xFF8E4EC6);
+      case 'gray':
+      case 'grey':
+        return const Color(0xFF8B8D98);
+      case 'white':
+        return Colors.white;
+      case 'black':
+        return Colors.black;
+      default:
+        return null;
+    }
+  }
+
+  double? _inlineSize() {
+    final s = styleAttr;
+    if (s == null) return null;
+    final m = RegExp(r'font-size:\s*([\d.]+)px').firstMatch(s);
+    if (m == null) return null;
+    return double.tryParse(m.group(1)!);
+  }
+}
+
+/// 普通链接的点击识别器。
+///
+/// [TapGestureRecognizer] 的事件入口是构造参数里的 `onTap` 回调，
+/// 不是可覆写的方法 —— 继承覆写 `onTap()` 不会生效，链接会点了没反应。
+class _TapLinkRecognizer extends TapGestureRecognizer {
+  _TapLinkRecognizer({
+    required String href,
+    required VoidCallback onLink,
+    VoidCallback? onNeedLogin,
+  }) {
+    onTap = () {
+      // 没有 href 的锚点（如 [登录后可见] 扩展）走登录引导。
+      if (href.isEmpty) {
+        onNeedLogin?.call();
+        return;
+      }
+      onLink();
+    };
+  }
+}
+
 }
 
 
@@ -1049,84 +1397,6 @@ class _QuoteSelectionAreaState extends State<_QuoteSelectionArea> {
   }
 }
 
-/// flutter_html 3.0 的自定义渲染入口。
-///
-/// 2.x 的 `customRender` 能拿到「已解析子控件」再包一层，3.0 换成了扩展：
-/// `matches` 决定拦不拦，`build` 返回 `InlineSpan`。正文这六类标签
-/// （hr / a / pre / img / span / div）都是靠属性自己画出来，或者整块接管，
-/// 不依赖子控件，所以可以直接搬进 `build`。
-class _RichTagExtension extends HtmlExtension {
-  _RichTagExtension(this._render);
-
-  final Widget? Function(ExtensionContext context) _render;
-
-  @override
-  Set<String> get supportedTags => const {'hr', 'a', 'pre', 'img', 'span', 'div'};
-
-  /// 只在「这一层我们不处理」时返回 false，交回 flutter_html 内建的
-  /// [StyledElementBuiltIn] 走默认渲染 —— 等价于 2.x 的 `return null`。
-  ///
-  /// 2.x 里 customRender 返回 null 是「交回默认渲染」；3.0 一旦在
-  /// preparing 阶段接了某个标签，就由本扩展负责到底，build 里再返回空
-  /// 内容会把正文吞掉。所以把所有「该退回默认」的条件都提前到这里。
-  @override
-  bool matches(ExtensionContext context) {
-    switch (context.elementName) {
-      case 'hr':
-        return true;
-      case 'a':
-        return _matchesA(context);
-      case 'pre':
-        return true;
-      case 'img':
-        return _matchesImg(context);
-      case 'span':
-        return context.classes.contains('spoiler') ||
-            context.classes.contains('st-tagxb');
-      case 'div':
-        return _alertTheme(context.classes.toList()) != null;
-    }
-    return false;
-  }
-
-  InlineSpan build(ExtensionContext context) {
-    final built = _render(context);
-    if (built == null) {
-      // 不该发生：matches 已经把会返回 null 的情况挡掉了。
-      // 兜底成空，避免整段正文错乱。
-      return const TextSpan(text: '');
-    }
-    return WidgetSpan(
-      alignment: PlaceholderAlignment.middle,
-      child: built,
-    );
-  }
-
-  /// `<a>` 只有这几种情况需要自绘：列表外链卡、@提及、板块提及、
-  /// 楼层提及、无 href 的登录提示、普通链接。
-  /// 旧代码在这些分支内部还会 `return null` 退回默认，这里把它
-  /// 折进同一份判定，保证两阶段结论一致。
-  static bool _matchesA(ExtensionContext context) {
-    return true;
-  }
-
-  static bool _matchesImg(ExtensionContext context) {
-    final attrs = context.attributes;
-    var src = attrs['src'] ?? '';
-    if (src.isEmpty) src = attrs['data-lazy-src'] ?? '';
-    if (src.isEmpty) src = attrs['data-src'] ?? '';
-    final url = resolveAssetUrl(src);
-    if (url.isEmpty) return false;
-    final lower = url.toLowerCase();
-    // 数据 URI / SVG / asset 交给 flutter_html 默认渲染。
-    if (lower.startsWith('data:') ||
-        lower.endsWith('.svg') ||
-        url.startsWith('asset:')) {
-      return false;
-    }
-    return true;
-  }
-}
 
 /// 一次解析过程中用到的运行时环境（主题色、回调、图片表）。
 class _RenderCtx {
@@ -2964,11 +3234,11 @@ class _GithubRepoCardState extends State<_GithubRepoCard> {
 }
 
 /// 链接祖先链上的列表项数量，用于给列表内卡片预留缩进宽度。
-int _listDepth(dynamic element) {
+int _listDepth(dom.Element? element) {
   var depth = 0;
-  dynamic node = element;
+  dom.Element? node = element;
   while (node != null) {
-    final name = node.localName?.toString().toLowerCase();
+    final name = node.localName?.toLowerCase();
     if (name == 'li') depth++;
     node = node.parent;
   }
@@ -2976,15 +3246,15 @@ int _listDepth(dynamic element) {
 }
 
 /// 只给列表中的普通外链使用行内卡片；站内跳转、图片、嵌入与特殊链接除外。
-bool _isListPreviewLink(StyledElement tree, String href) {
-  if (_listDepth(tree.element) == 0 || !href.startsWith('http')) return false;
+bool _isListPreviewLink(dom.Element element, String href) {
+  if (_listDepth(element) == 0 || !href.startsWith('http')) return false;
   if (href.toLowerCase().contains('forum.smart-teach.cn')) return false;
   if (RegExp(r'\.(png|jpe?g|gif|webp|bmp|avif|svg)(\?|#|$)',
           caseSensitive: false)
       .hasMatch(href)) {
     return false;
   }
-  return !tree.elementClasses.any((c) =>
+  return !element.classes.any((c) =>
       c == 'PostMention' ||
       c == 'UserMention' ||
       c == 'TagMention' ||
