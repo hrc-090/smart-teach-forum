@@ -340,7 +340,7 @@ class _UserPageState extends State<UserPage>
                   // 代价是 tabAlignment 不再生效（它只服务于可滚动模式）。
                   isScrollable: false,
                   labelStyle: const TextStyle(
-                    fontSize: 16,
+                    fontSize: 17,
                     fontWeight: FontWeight.w600,
                   ),
                   // 下划线只包住文字本身，不铺满整格：等宽模式下默认是
@@ -348,11 +348,11 @@ class _UserPageState extends State<UserPage>
                   // 和标签宽度对不上。改成 label 后线宽跟着文字走。
                   indicatorSize: TabBarIndicatorSize.label,
                   // 上下内距分开设：下划线的高度只跟底部内距有关。
-                  // 下面留 6，线就在字下方空出一小段、贴着标签栏底边，
-                  // 正是截图里的距离；上下都写 8 会把线顶得离字太远。
+                  // 原版线和字贴得很近，下面只留 4；留太多线会沉到
+                  // 标签栏底边附近，和字之间空出一段，看着就散了。
                   // 横向保持 0：等宽模式下每格本来就居中，再加横向内距
                   // 只会让选中项的线比文字更宽。
-                  labelPadding: const EdgeInsets.only(top: 8, bottom: 6),
+                  labelPadding: const EdgeInsets.only(top: 10, bottom: 4),
                   // 展开和收起压的底色不一样，必须分开取色：
                   // - 展开：标签栏落在头图底部的留白区，那里是
                   //   `_buildHeaderBackground` 的 ColoredBox(surface)，
@@ -363,10 +363,16 @@ class _UserPageState extends State<UserPage>
                   labelColor: _tabColor(innerBoxIsScrolled, scheme),
                   unselectedLabelColor:
                       _tabColor(innerBoxIsScrolled, scheme).withOpacity(0.7),
-                  // 下划线不在页面里指定，交给全局 TabBarTheme 的
-                  // UnderlineTabIndicator（主题色、宽 2、无 insets）。
-                  // 页面若再传一个 indicator，两边会互相覆盖，粗细和
-                  // 位置都不可控；这也是之前和图原版对不上的原因之一。
+                  // 原版下划线比全局主题那个明显粗一档，这里单独覆盖。
+                  // insets 归零是必要的：默认值会让线两端各缩进一点，
+                  // 在「线宽只包文字」的模式下看着比文字还短。
+                  indicator: UnderlineTabIndicator(
+                    borderSide: BorderSide(
+                      color: _tabColor(innerBoxIsScrolled, scheme),
+                      width: 3,
+                    ),
+                    insets: EdgeInsets.zero,
+                  ),
                   tabs: const [
                     Tab(text: '回复'),
                     Tab(text: '主题'),

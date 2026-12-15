@@ -1306,19 +1306,31 @@ String stripHtmlScripts(String html) {
 /// 的。切开之后每个片段只剩一个顶层块，块与块之间的换行由外层 Column
 /// 保证，不再依赖 RichText 的行内排版。
 ///
-/// 只在栈深度为 0 处下刀，保证不切断嵌套结构；一对标签中间的纯文本
-/// 也单独成片，避免和相邻块粘连。无可见内容的碎片直接丢弃。
+/// 上游（[splitHtmlBlocks]）是按字节窗口切的，常把标签切在中间，吐出的
+/// 片段可能残缺：开头是孤儿闭合标签，或结尾缺几个闭合标签。所以这里
+/// 不假设输入配平，而是：
+///   * 用栈记住开着的标签，片段末尾自动补齐未闭合的，让每片都自洽；
+///   * 开头的孤儿闭合标签直接丢掉（它属于上一片）；
+///   * 确实配不平的极端情况才整段原样交出。
 List<String> splitTopLevelBlocks(String html) {
   final tagRe = RegExp(r'<(/)?([a-zA-Z][\w:-]*)([^>]*?)(/)?>');
   final out = <String>[];
-  var depth = 0;
-  var lastCut = 0;
+  // 当前两刀之间攒着的内容。
+  final buf = StringBuffer();
+  // 未闭合的容器标签栈。
+  final open = <String>[];
 
-  void cut(int end) {
-    if (end <= lastCut) return;
-    final piece = html.substring(lastCut, end);
-    if (piece.trim().isNotEmpty) out.add(piece);
-    lastCut = end;
+  void flush() {
+    final piece = buf.toString();
+    buf.clear();
+    final text = piece.trim();
+    if (text.isEmpty) return;
+    // 补齐未闭合的标签，让本片自成完整文档片段。
+    final tail = StringBuffer();
+    for (final name in open.reversed) {
+      tail.write('</$name>');
+    }
+    out.add('$piece$tail');
   }
 
   for (final m in tagRe.allMatches(html)) {
@@ -1327,37 +1339,76 @@ List<String> splitTopLevelBlocks(String html) {
     final selfClosing =
         (m.group(4) ?? '') == '/' || _kHtmlVoidTags.contains(name);
 
+    // 自闭合与非容器标签：不影响配对。
     if (selfClosing || !_kHtmlContainers.contains(name)) {
-      // 非容器标签（含 br/img/hr）不影响配对计数。
-      // 但顶层自闭合块（hr）应当自己成片。
-      if (depth == 0 && _kHtmlVoidBlocks.contains(name)) {
-        cut(m.start);
-        cut(m.end);
+      if (!closing && _kHtmlVoidBlocks.contains(name) && open.isEmpty) {
+        // 顶层 hr 自己成一片，前后都断开。
+        flush();
+        out.add(m.group(0)!);
+        continue;
       }
+      buf.write(m.group(0));
       continue;
     }
 
     if (!closing) {
-      if (depth == 0) cut(m.start);
-      depth++;
+      if (open.isEmpty && _kHtmlBlockStarts.contains(name)) {
+        // 顶层块级元素开始：先把前面攒的（纯文本或行内）单独成片。
+        flush();
+      }
+      buf.write(m.group(0));
+      open.add(name);
       continue;
     }
 
-    depth--;
-    if (depth < 0) {
-      // 标签配不上（论坛里偶有残缺 HTML），整段原样交出，别切坏。
-      return [html];
+    // 闭合标签。栈里找不到对应开始标签就是孤儿，丢弃。
+    final at = open.lastIndexOf(name);
+    if (at < 0) {
+      // 孤儿闭合：若栈已空，说明它属于上一片，丢掉；
+      // 若栈非空，它多半是多写的，同样丢掉，避免污染本片结构。
+      continue;
     }
-    if (depth == 0) cut(m.end);
+    // 把夹在中间没闭合的标签一起补上，再关这一层。
+    for (var i = open.length - 1; i > at; i--) {
+      buf.write('</${open[i]}>');
+    }
+    open.removeRange(at, open.length);
+    buf.write(m.group(0));
+    if (open.isEmpty && _kHtmlCutTags.contains(name)) {
+      // 一个顶层块收尾，切一刀。
+      flush();
+    }
   }
 
-  if (depth != 0) return [html];
-  cut(html.length);
-  return out.isEmpty ? [html] : out;
+  flush();
+  if (out.isEmpty) return [html];
+  return out;
 }
 
 /// 顶层出现时单独成片的空元素。
 const Set<String> _kHtmlVoidBlocks = {'hr'};
+
+/// 作为「新一片起点」的块级标签：遇到它们，前面的裸文本先独立成片。
+const Set<String> _kHtmlBlockStarts = {
+  'p',
+  'div',
+  'section',
+  'article',
+  'blockquote',
+  'pre',
+  'ul',
+  'ol',
+  'table',
+  'figure',
+  'details',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'hr',
+};
 
 List<String> splitLongHtml(String html, {int chunkSize = 2400}) {
   if (html.length <= chunkSize) return [html];
