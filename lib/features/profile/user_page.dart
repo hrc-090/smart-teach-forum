@@ -352,11 +352,10 @@ class _UserPageState extends State<UserPage>
                   labelColor: _tabColor(innerBoxIsScrolled, scheme),
                   unselectedLabelColor:
                       _tabColor(innerBoxIsScrolled, scheme).withOpacity(0.7),
-                  // 下划线跟随当前标签色（展开 onSurface / 收起 onPrimary）。
-                  // 这里原本写的是 UnderlineTabIndicator，会和全局
-                  // TabBarTheme 的 indicator 互相覆盖，指示条粗细与位置
-                  // 都跟原版对不上；indicatorColor 由本组件的
-                  // labelColor 自动推导同色，行为与原版一致。
+                  // 下划线不在页面里指定，交给全局 TabBarTheme 的
+                  // UnderlineTabIndicator（主题色、宽 2、无 insets）。
+                  // 页面若再传一个 indicator，两边会互相覆盖，粗细和
+                  // 位置都不可控；这也是之前和图原版对不上的原因之一。
                   tabs: const [
                     Tab(text: '回复'),
                     Tab(text: '主题'),
