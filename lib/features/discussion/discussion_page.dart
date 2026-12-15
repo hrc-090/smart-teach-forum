@@ -374,10 +374,21 @@ class _DiscussionPageState extends State<DiscussionPage> {
         !_hasMoreAfter;
 
     final pos = _scroll.position;
+
+    // 锚点后面到底还有没有一屏可读。
+    //
+    // 这是整个落位最容易出错的地方：`maxScrollExtent` 在内容不满一屏时
+    // 等于 0，而这里的 0 代表「锚点楼层贴住视口顶边」，不代表「滚动到
+    // 内容底端」。二者在满一屏的帖子里恰好重合，所以一直没暴露；一旦
+    // 恢复进度的楼层已经是全帖末尾、且整帖内容装不满一屏，0 就只剩下
+    // 「把最后一层顶到最上面」这一个含义，下面必然空一大片——这就是
+    // 「最后一条帖子跑到屏幕最上面」的真正来由，不是哪里多补了空白。
+    final bool tailHasRoom = pos.maxScrollExtent > 0;
+
     final double want;
     if (showHeader) {
       want = pos.minScrollExtent;
-    } else if (atTail) {
+    } else if (atTail && tailHasRoom) {
       // 末层落位就是滚到内容底端，不补任何空白。
       //
       // 之前这里在列表顶端补一段留白、再把 pixels 拉到 minScrollExtent，
@@ -385,6 +396,14 @@ class _DiscussionPageState extends State<DiscussionPage> {
       // 跑到屏幕最上面，下面空一大片，正是「最后一条帖子跑到最顶」的根源。
       // 直接贴底，末层就停在视口底部，不依赖任何测量。
       want = pos.maxScrollExtent;
+    } else if (atTail) {
+      // 锚点在末尾、但后面已经没东西可滚：整帖内容装不满一屏。
+      //
+      // 这时「贴底」和「贴顶」是同一个位置，照贴底处理就会把最后一层
+      // 顶到屏幕最上方。退回本段内容起点，页头、第 1 楼、第 2 楼从上往
+      // 下依次排开，和第一次点进来看到的一模一样——两楼的小帖本来就该
+      // 这么显示，剩下那点空白落在末尾，符合「已经看完了」的直觉。
+      want = pos.minScrollExtent;
     } else {
       want = 0.0;
     }
