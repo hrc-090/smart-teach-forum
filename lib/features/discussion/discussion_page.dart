@@ -1532,9 +1532,6 @@ class _DiscussionPageState extends State<DiscussionPage> {
     final bool shortThread =
         _minNumber <= 1 && !_hasMoreAfter && _maxNumber <= 8;
 
-    final reverseCount = _anchor - _minNumber;
-    final forwardCount = _maxNumber - _anchor + 1;
-
     if (shortThread) {
       final ordered = _sortedNumbers;
       final list = CustomScrollView(
