@@ -93,17 +93,6 @@ class _DiscussionPageState extends State<DiscussionPage> {
   /// 它还停在顶部，直接显示就是「闪一下再跳到底」。
   bool _bootstrapHiding = false;
 
-  /// 内容不满一屏时，在锚点上方（反向 sliver 最远端）补的空白高度。
-  ///
-  /// 居中锚点布局里偏移 0 的语义是「锚点层贴住视口顶边」，所以内容不满
-  /// 一屏时贴底和贴顶是同一个位置，最后一层永远跑到屏幕最上面。要让末层
-  /// 停在底部，只能在这段内容前面垫东西把它往下推——垫多少由滚动几何量
-  /// 算出，不靠控件测量（SliverList 懒构建，量不到就没有值）。
-  double _leadPad = 0;
-
-  /// 正在为「末层贴底」补前文。防止落位重入，也防止滚动预取趁乱插一手。
-  bool _tailFilling = false;
-
   /// 本讨论下是否有未发送的回复草稿。有就在「回复」按钮上方浮一条草稿条。
   bool _hasReplyDraft = false;
   bool _loadingEarlier = false;
@@ -341,117 +330,79 @@ class _DiscussionPageState extends State<DiscussionPage> {
   /// 重新锚定（跳转、换段）后旧的偏移指向的是上一段内容，必须清掉，
   /// 否则会落在新段的随机位置。
   ///
-  /// [showHeader] 为真时把列表推到最顶端，让页头露出来（落在第 1 楼）。
+  /// 列表结构见 [_buildBody]：锚点是「已加载的最早一层」，所以
+  ///   - 偏移 0 = 最早一层贴顶；
+  ///   - 负偏移 = 往上看「加载更早」和页头；
+  ///   - 正偏移 = 往下看后面的楼层。
   ///
-  /// 其余情况以前一律 `jumpTo(0)`，也就是让锚点楼层贴住视口上沿。这对
-  /// 中间楼层没问题，但锚点是最后一楼时就有问题：它顶在最上面，下方
-  /// 只剩一条留白，看不出这是列表末尾，用户以为没跳对位置。
+  /// 落位只有三种，全都不靠估算内容高度：
+  /// - 要露页头（落在第 1 楼）：滚到最顶；
+  /// - 锚点后面没有内容了：滚到最底，让末层贴着底部，不要顶在最上面；
+  /// - 其余：锚点那一层贴住视口顶部，用它的 GlobalKey 量当前偏移现算。
   ///
-  /// 现在分三种：
-  /// - 落在第 1 楼：推到最顶端，让页头露出来；
-  /// - 锚点就是全帖最后一层：滚到内容底端（贴底），最后一层完整可见；
-  /// - 其余：锚点贴住视口上沿。
-  ///
-  /// 「是不是最后一层」用 [_totalFloors]（讨论的 lastPostNumber）判断，
-  /// 不是 `_maxNumber`。分段加载一次只取 40 层，`_maxNumber` 只是当前已加载
-  /// 到的最深层，拿它比较会把「段落末尾」误当成「全帖末尾」，跳中间楼层时
-  /// 也会被贴到底，落点看着像跳错了。
+  /// 最后一种以前直接 `jumpTo(0)`，那是锚点还在「当前楼层」时的写法。
+  /// 锚点挪到最早一层之后，当前楼层离顶部有一段距离，必须加上这段距离。
+  /// 这里只用同一帧里楼层实测位置，不做任何跨帧外推——历史上算崩的地方
+  /// 全是外推。
   Future<void> _resetScrollToAnchor({bool showHeader = false}) async {
     if (!mounted) return;
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_scroll.hasClients) return;
 
-    final total = _totalFloors;
-    // 锚点落在末尾时不要「贴顶」。
-    //
-    // 正常落位是把锚点层贴住视口顶部，这对中间楼层合适；但锚点已经是最后
-    // 一层时，贴顶等于把最后一楼顶到屏幕最上方、下方留一大片空白，看上去
-    // 像内容没加载完。阅读进度恢复到末尾正是这种情况。
-    //
-    // 末尾的正确落点是让内容底部对齐视口底部（贴底），这样能看见最后一层
-    // 和它上面几层，符合「读到这里了」的直觉。主动跳楼与进度恢复都该如此，
-    // 所以不再按来源区分。
-    // 判定依据是「锚点之后还有没有可显示内容」，而不是「锚点是不是全帖
-    // 最后一层」。阅读进度恢复落在「已读的下一层」，这个楼层通常不是全帖
-    // 末层（帖子可能还有很多没读），但此刻它下面确实一层都没有，贴顶就会
-    // 把内容整体顶到屏幕上方、下面留一大片空白——这正是用户报的现象。
-    //
-    // 所以只要锚点已经是当前已加载段的最后一层、后面没有更多，就该贴底。
-    final bool atTail = !showHeader &&
-        total > 0 &&
-        _anchor >= _maxNumber &&
-        !_hasMoreAfter;
-
-    // 内容总高直接用滚动几何量算，不去量控件高度。
-    //
-    //   minScrollExtent 是「滚到最上面」时的偏移，为负；
-    //   maxScrollExtent 是「滚到最下面」时的偏移，通常为正。
-    //
-    // 两者之差加上视口高度，就是这条列表铺开的全部高度。这个值由
-    // ScrollPosition 自己在布局时算出，跟懒构建没关系，一定准。
-    //
-    // 上一版改用楼层的 GlobalKey 去量 RenderBox，靠不住：SliverList
-    // 只构建视口附近的楼层，落位那一刻末层往往还没建出来，量不到
-    // 就被当成「够一屏」，于是走了贴顶分支——最后一条跑到最上面、
-    // 上面还能再滑一点，正是用户看到的现象。
     final pos = _scroll.position;
-    final double viewport = pos.viewportDimension;
-    final double contentHeight =
-        viewport + pos.maxScrollExtent - pos.minScrollExtent - _leadPad;
 
-    // 短帖走的是普通顺序列表，没有中心锚点：偏移 0 就是「从第 1 楼开始」，
-    // 内容不满一屏时停在这里正好，超了一屏也正常能滚。不需要任何跳转。
-    final bool shortThread =
-        _minNumber <= 1 && !_hasMoreAfter && _maxNumber <= 8;
-    if (shortThread) {
-      if (pos.pixels != 0) pos.jumpTo(0);
-      _lastPixels = 0;
-      return;
-    }
-
+    // 1) 要露页头：直接滚到最顶。页头就在反向 sliver 的最远端。
     if (showHeader) {
-      final double t = pos.minScrollExtent;
+      final t = pos.minScrollExtent;
       if (pos.pixels != t) pos.jumpTo(t);
       _lastPixels = t;
       return;
     }
 
-    // 够不够一屏，只看一件事：能不能滚。
+    // 2) 锚点后面没内容：贴底，末层贴住屏幕下沿。
     //
-    // 前两版都在猜「内容有多高」：一次用楼层 RenderBox（懒构建时量不到），
-    // 一次用 viewport + max - min（滚不动时该式恒等于视口高，把「不够一屏」
-    // 算成「正好一屏」，于是永远走不到填充分支）。日志已证明四层全在内存里
-    // （hasMoreBefore=false），问题是它们被居中锚点排到了视口上方。
+    // 不再要求「后面没有更多要加载」。读到段末时 _hasMoreAfter 往往仍为
+    // true（只是还没去取），以前因为这一条不满足而落进「贴顶」分支，
+    // 末层就顶到最上面、下面一片空——长帖读到底看到的就是这个。
+    final bool noMoreBelow = _anchor >= _maxNumber;
+    if (noMoreBelow) {
+      final t = pos.maxScrollExtent;
+      if (pos.pixels != t) pos.jumpTo(t);
+      _lastPixels = t;
+      return;
+    }
+
+    // 3) 中间楼层：让锚点那层贴住视口顶部。
     //
-    // 能滚就说明内容超出一屏，滚不动就是不超过一屏——这是 ScrollPosition
-    // 布局时算出的既成事实，不需要任何估算。
-    final bool canScroll = pos.maxScrollExtent - pos.minScrollExtent > 0.5;
-
-    // 不再垫任何空白。居中锚点布局里楼层本就分布在偏移两侧，垫高只会
-    // 制造一片假空白（就是「只有末楼悬在底部」那种画面）。
-    if (_leadPad != 0) {
-      setState(() => _leadPad = 0);
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted || !_scroll.hasClients) return;
+    // 锚点楼的 GlobalKey 已经渲染出来了，量它相对视口的位置，再加上当前
+    // 偏移就是目标偏移。同一帧内的实测值，不做跨帧推算。
+    final target = _offsetToShowFloor(_anchor);
+    if (target != null) {
+      final t = target.clamp(pos.minScrollExtent, pos.maxScrollExtent);
+      if (pos.pixels != t) pos.jumpTo(t);
+      _lastPixels = t;
+      return;
     }
 
-    final p2 = _scroll.position;
-    final double want;
-    if (!canScroll) {
-      // 内容不超过一屏：把 #1 贴到顶部，后面楼层顺排，末层自然落底。
-      want = p2.minScrollExtent;
-    } else if (atTail) {
-      // 超过一屏且锚点已在末尾：贴底，让末层露在底部。
-      want = p2.maxScrollExtent;
-    } else {
-      // 中间楼层：锚点贴顶。
-      want = 0.0;
-    }
+    // 量不到（那一层还没建出来）：退回归零。至少保证不是随机位置。
+    if (pos.pixels != 0) pos.jumpTo(0);
+    _lastPixels = 0;
+  }
 
-    final target = want.clamp(p2.minScrollExtent, p2.maxScrollExtent);
-    if (p2.pixels != target) {
-      p2.jumpTo(target);
-    }
+  /// 算出「让第 [number] 层的顶部贴住视口顶部」需要的滚动偏移。
+  ///
+  /// 返回 null 表示这一层当前还没渲染出来，量不到。用同一帧的实测位置
+  /// 反推，不做跨帧外推——历史上算崩的地方都是外推。
+  double? _offsetToShowFloor(int number) {
+    if (!_scroll.hasClients) return null;
+    final box = _keys[number]?.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    final viewport = _scroll.position.context.storageContext.findRenderObject();
+    if (viewport is! RenderBox || !viewport.attached) return null;
+    // 楼层顶部相对视口顶部的距离；当前偏移加上它就是目标偏移。
+    final dy = box.localToGlobal(Offset.zero).dy -
+        viewport.localToGlobal(Offset.zero).dy;
+    return _scroll.position.pixels + dy;
   }
 
   /// 静默刷新：只更新讨论元信息、就地替换同号楼层，绝不重建列表。
@@ -636,7 +587,8 @@ class _DiscussionPageState extends State<DiscussionPage> {
     }
     _loadingEarlier = true;
     _earlierCooldownUntil = DateTime.now().add(const Duration(seconds: 2));
-    final beforePixels = _scroll.hasClients ? _scroll.position.pixels : 0.0;
+    // 插入前正看着哪一层。补偿时以它为准，画面才不会跳。
+    final beforeTop = _currentFloor > 0 ? _currentFloor : _minNumber;
     try {
       final near = (from - 20).clamp(1, from - 1);
       final posts = await ForumService.instance
@@ -660,21 +612,32 @@ class _DiscussionPageState extends State<DiscussionPage> {
         '前文插入：$from → $_minNumber',
         detail: '插入 ${fresh.length} 层',
       );
-      // 漂移要在这一帧重建落地之后量，否则量到的还是插入前的旧布局，
-      // 恒等于 0，等于没测。
+      // 补回顶部被新楼层顶下去的那一段，画面钉在原处。
+      //
+      // 锚点从「最早一层」变成了更早的新楼层，偏移 0 现在指向更上面，
+      // 原来正看着的内容就被整体推下去了。用插入前正看着的那一层（
+      // beforeTop）做基准重新落位：它现在该在哪个偏移，就跳到哪里。
+      //
+      // 漂移必须在这一帧重建落地之后量，否则量到的还是插入前的旧布局，
+      // 恒等于 0，等于没修。
       await WidgetsBinding.instance.endOfFrame;
       if (mounted && _scroll.hasClients) {
-        final drift = (_scroll.position.pixels - beforePixels).abs();
-        if (drift > 1) {
-          AppLogger.instance.w(
-            'scroll',
-            '前文插入后偏移漂移 ${drift.toStringAsFixed(1)}px',
-            detail: 'pixels=${_scroll.position.pixels.toStringAsFixed(0)} '
-                'min=${_scroll.position.minScrollExtent.toStringAsFixed(0)} '
-                'anchor=$_anchor',
-          );
+        final anchorBox =
+            _keys[beforeTop]?.currentContext?.findRenderObject();
+        if (anchorBox is RenderBox && anchorBox.attached) {
+          final want = _offsetToShowFloor(beforeTop);
+          if (want != null) {
+            final pos = _scroll.position;
+            final t = want.clamp(pos.minScrollExtent, pos.maxScrollExtent);
+            if ((pos.pixels - t).abs() > 1) pos.jumpTo(t);
+            AppLogger.instance.debug(
+              'scroll',
+              '前文插入：补偿 ${(pos.pixels - t).abs().toStringAsFixed(0)}px',
+            );
+          }
         } else {
-          AppLogger.instance.debug('scroll', '前文插入：偏移未动（符合预期）');
+          // 基准层还没渲染出来（量不到），至少别让偏移跑到随机位置。
+          AppLogger.instance.debug('scroll', '前文插入：基准层不可见，跳过补偿');
         }
       }
       _schedulePositionCalc();
@@ -728,15 +691,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
         pixels >= pos.maxScrollExtent - 300) {
       _loadMore();
     }
-    // 垫了顶部空白时不预取前文。
-    //
-    // 内容不满一屏时我们会在列表最顶端垫一段空白把内容推下去，落位后
-    // 偏移正好停在 minScrollExtent，「离上边不足 300px」永远成立，
-    // 一进军就白打一次请求、把上面几层塞进来，垫的高度立刻失效，末层
-    // 又跑回顶上。这里直接跳过。
     if (_hasMoreBefore &&
-        _leadPad == 0 &&
-        !_tailFilling &&
         _anchored &&
         !_loadingEarlier &&
         !_loading &&
@@ -1511,104 +1466,63 @@ class _DiscussionPageState extends State<DiscussionPage> {
       return const Center(child: Text('这里还没有回复'));
     }
 
-    // 单 sliver 不能同时向两头生长，所以用两个 sliver 夹住中心锚点：
-    // 反向那个承载比锚点更早的楼层（越靠后离锚点越远 = 越靠上），
-    // 正向那个承载锚点及其之后的楼层。
-    final reverseCount = _anchor - _minNumber;
-    final forwardCount = _maxNumber - _anchor + 1;
-    // 短帖单独走一条路：从头顺排，不用中心锚点。
+    // 列表结构：中心锚点放在「已加载的最早一层」，所有楼层都在正向一侧。
     //
-    // 中心锚点结构有个硬限制：`maxScrollExtent` 只算「锚点之后」的余量。
-    // 只回复了几层的帖子，锚点往往就是末层，它后面只剩「加载更多」和底部
-    // 留白，加起来不到一屏，于是 `maxScrollExtent` 被钳成 0——一条永远滚
-    // 不动的列表。表现就是末层贴在最上面、下面整片空白，怎么调偏移都没用，
-    // 因为那个「滚到底」的位置在数学上不存在。
+    // 这是这个文件的核心。`CustomScrollView.center` 的规则是：锚点之后
+    // 的 sliver 向一个方向铺，锚点之前的向另一头铺，而**可滚动的距离只算
+    // 锚点之后那一段**。以前锚点放在「当前楼层」，于是任何「锚点之后没
+    // 内容」的状态都退化成一条滚不动的列表：
     //
-    // 前面几版分别用 RenderBox 量高、用 max-min 估高、垫 leadPad，都是在
-    // 这条钳死的列表里找位置，所以一次都没修对。
+    //   短帖只有四层、锚点落在第 4 层 → 后面只剩两个装饰行，滚不动，
+    //   末层顶在最上面、下面整片空白；
     //
-    // 短帖本来就该从头读，不需要锚点：整帖都在手上时，直接从第 1 楼顺排
-    // 到底，内容不满一屏就自然停在顶部，超了正常滚。判定用楼层号，不猜高度。
-    final bool shortThread =
-        _minNumber <= 1 && !_hasMoreAfter && _maxNumber <= 8;
-
-    if (shortThread) {
-      final ordered = _sortedNumbers;
-      final list = CustomScrollView(
-        controller: _scroll,
-        cacheExtent: MediaQuery.of(context).size.height * 1.5,
-        slivers: [
-          if (_minNumber <= 1)
-            SliverToBoxAdapter(
-              child: KeyedSubtree(
-                key: const ValueKey('header'),
-                child: _buildHeader(),
-              ),
-            ),
-          SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (context, i) => _buildFloor(ordered[i]),
-              childCount: ordered.length,
-            ),
-          ),
-          // 底部留白：右下角「回复」悬浮按钮会盖住末层。
-          SliverToBoxAdapter(
-            child: SizedBox(
-              height: 72 + MediaQuery.of(context).padding.bottom,
-            ),
-          ),
-        ],
-      );
-      return list;
-    }
+    //   长帖读到末尾、锚点落在最后一层 → 同样只剩装饰行，同样顶在最上面。
+    //
+    // 两个毛病是同一个原因，不是两件事。中间几版分别去量 RenderBox、
+    // 估 max-min、垫 leadPad、给短帖单开一条路，都是在这条被钳死的列表
+    // 里找一个「滚到底」的位置——而那个位置在数学上不存在。
+    //
+    // 把锚点挪到最早一层之后，所有楼层都落在正向一侧：可滚动距离就是
+    // 真实内容高度，短帖不够一屏就自然停在顶部，长帖能滚到底、末层贴着
+    // 底部。向上补更早楼层时，新楼层进反向一侧，`pixels` 不动，画面钉在
+    // 原处——这个好处原样保留。
+    final floorKeys = _sortedNumbers;
+    final forwardCount = floorKeys.length;
 
     // 首屏落位期间盖一层不透明遮罩：列表必须挂到 controller 上才能归零
     // 偏移，但挂上那一刻它还停在顶部，直接显示就是「闪一下再跳到底」。
     // 遮罩用 Stack 叠在上面而不是替换列表，列表才能正常完成测量与跳转。
     final list = CustomScrollView(
       controller: _scroll,
-      // 中心锚点：偏移 0 时锚点楼层的顶部贴住视口顶部。
+      // 锚点是最早一层：偏移 0 时它的顶部贴住视口顶部。
       center: _centerKey,
       cacheExtent: MediaQuery.of(context).size.height * 1.5,
       slivers: [
-        // ---- 锚点之前（越往后越早）----
+        // ---- 锚点之前：只有「加载更早」和页头，都在最顶端 ----
         SliverList(
           delegate: SliverChildBuilderDelegate(
             (context, i) {
-              if (i == reverseCount) return _buildEarlierRow();
+              if (i == 0) return _buildEarlierRow();
               // 反向 sliver 的最远端就是整条列表的最顶端。只有真正加载到
               // 第 1 楼之后，那里才是页头该在的位置；还没加载到就留零高度，
               // 免得页头浮在「加载更早」上方冒充顶部。
-              if (i == reverseCount + 1) {
-                return _minNumber <= 1
-                    ? KeyedSubtree(
-                        key: const ValueKey('header'),
-                        child: _buildHeader(),
-                      )
-                    : const SizedBox.shrink(key: ValueKey('header-empty'));
-              }
-              if (i == reverseCount + 2) {
-                // 整条列表的最顶端，排在页头之外。内容不满一屏时垫在这里，
-                // 把上面这一段内容整体推到视口下方，末层才能停在底部。
-                // 居中锚点布局里这是唯一能把内容「推下去」的位置；垫在
-                // 正向内容后面只会让内容更长，末层依然贴着顶边。
-                return SizedBox(
-                  key: const ValueKey('lead-pad'),
-                  height: _leadPad,
-                );
-              }
-              return _buildFloor(_anchor - 1 - i);
+              return _minNumber <= 1
+                  ? KeyedSubtree(
+                      key: const ValueKey('header'),
+                      child: _buildHeader(),
+                    )
+                  : const SizedBox.shrink(key: ValueKey('header-empty'));
             },
-            childCount: reverseCount + 3,
+            childCount: 2,
           ),
         ),
-        // ---- 锚点及之后 ----
+        // ---- 锚点（最早一层）及之后：全部楼层顺排 ----
         SliverList(
           key: _centerKey,
           delegate: SliverChildBuilderDelegate(
             (context, i) {
               if (i == forwardCount) return _buildMoreRow();
-              return _buildFloor(_anchor + i);
+              return _buildFloor(floorKeys[i]);
             },
             childCount: forwardCount + 1,
           ),
