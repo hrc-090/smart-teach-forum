@@ -149,12 +149,12 @@ int? _hexColor(dynamic raw) {
 class ForumUser {
   ForumUser.fromJson(Map<String, dynamic> json, [ApiDocument? doc])
       : id = json['id']?.toString() ?? '',
-        attributes = (json['attributes'] ?? const {}) as Map,
+        attributes = (json['attributes'] ?? const {}) as Map<String, dynamic>,
         _json = json,
         _doc = doc;
 
   final String id;
-  final Map attributes;
+  final Map<String, dynamic> attributes;
 
   /// 原始资源对象与文档，用来解析 `relationships.groups`（组信息只出现在
   /// `included` 里，不在 attributes 中）。
@@ -279,11 +279,11 @@ class ForumUser {
 class Tag {
   Tag.fromJson(Map<String, dynamic> json)
       : id = json['id']?.toString() ?? '',
-        attributes = (json['attributes'] ?? const {}) as Map,
+        attributes = (json['attributes'] ?? const {}) as Map<String, dynamic>,
         parentId = _parentId(json);
 
   final String id;
-  final Map attributes;
+  final Map<String, dynamic> attributes;
   final String? parentId;
 
   static String? _parentId(Map<String, dynamic> json) {
@@ -356,7 +356,7 @@ class Reaction {
         attributes = (json['attributes'] ?? const {}) as Map;
 
   final String id;
-  final Map attributes;
+  final Map<String, dynamic> attributes;
 
   /// 英文标识，如 thumbsup / laughing / heart。
   String get identifier => (attributes['identifier'] ?? '').toString();
@@ -399,12 +399,12 @@ class Reaction {
 class Discussion {
   Discussion.fromJson(Map<String, dynamic> json, ApiDocument doc)
       : id = json['id']?.toString() ?? '',
-        attributes = (json['attributes'] ?? const {}) as Map,
+        attributes = (json['attributes'] ?? const {}) as Map<String, dynamic>,
         _doc = doc,
         _json = json;
 
   final String id;
-  final Map attributes;
+  final Map<String, dynamic> attributes;
   final ApiDocument _doc;
   final Map<String, dynamic> _json;
 
@@ -552,12 +552,12 @@ class Discussion {
 class Post {
   Post.fromJson(Map<String, dynamic> json, ApiDocument doc)
       : id = json['id']?.toString() ?? '',
-        attributes = (json['attributes'] ?? const {}) as Map,
+        attributes = (json['attributes'] ?? const {}) as Map<String, dynamic>,
         _doc = doc,
         _json = json;
 
   final String id;
-  final Map attributes;
+  final Map<String, dynamic> attributes;
   final ApiDocument _doc;
   final Map<String, dynamic> _json;
 
@@ -912,12 +912,12 @@ class Post {
 class WarningItem {
   WarningItem.fromJson(Map<String, dynamic> json, ApiDocument doc)
       : id = json['id']?.toString() ?? '',
-        attributes = (json['attributes'] ?? const {}) as Map,
+        attributes = (json['attributes'] ?? const {}) as Map<String, dynamic>,
         _doc = doc,
         _json = json;
 
   final String id;
-  final Map attributes;
+  final Map<String, dynamic> attributes;
   final ApiDocument _doc;
   final Map<String, dynamic> _json;
 
@@ -951,12 +951,12 @@ class WarningItem {
 class PostRevision {
   PostRevision.fromJson(Map<String, dynamic> json, ApiDocument doc)
       : id = json['id']?.toString() ?? '',
-        attributes = (json['attributes'] ?? const {}) as Map,
+        attributes = (json['attributes'] ?? const {}) as Map<String, dynamic>,
         _doc = doc,
         _json = json;
 
   final String id;
-  final Map attributes;
+  final Map<String, dynamic> attributes;
   final ApiDocument _doc;
   final Map<String, dynamic> _json;
 
@@ -1002,12 +1002,12 @@ class PostRevision {
 class NotificationItem {
   NotificationItem.fromJson(Map<String, dynamic> json, ApiDocument doc)
       : id = json['id']?.toString() ?? '',
-        attributes = (json['attributes'] ?? const {}) as Map,
+        attributes = (json['attributes'] ?? const {}) as Map<String, dynamic>,
         _doc = doc,
         _json = json;
 
   final String id;
-  final Map attributes;
+  final Map<String, dynamic> attributes;
   final ApiDocument _doc;
   final Map<String, dynamic> _json;
 
