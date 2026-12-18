@@ -353,7 +353,7 @@ class Tag {
 class Reaction {
   Reaction.fromJson(Map<String, dynamic> json)
       : id = json['id']?.toString() ?? '',
-        attributes = (json['attributes'] ?? const {}) as Map;
+        attributes = (json['attributes'] ?? const {}) as Map<String, dynamic>;
 
   final String id;
   final Map<String, dynamic> attributes;
