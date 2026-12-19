@@ -348,46 +348,46 @@ class _DiscussionPageState extends State<DiscussionPage> {
   ///
   /// [showHeader] 为真时把列表推到最顶端，让页头露出来（落在第 1 楼）。
   ///
-  /// 其余情况以前一律 `jumpTo(0)`，也就是让锚点楼层贴住视口上沿。这对
-  /// 中间楼层没问题，但锚点是最后一楼时就有问题：它顶在最上面，下方
-  /// 只剩一条留白，看不出这是列表末尾，用户以为没跳对位置。
-  ///
-  /// 现在分两种：锚点是最后一楼就滚到内容底端（贴底），否则仍然贴顶。
+  /// 其余情况默认让锚点楼层贴住视口上沿。但如果锚点到列表末尾的内容
+  /// （含底部留白）总高度不满一屏，贴顶会让底部留出一条空白；倒数第二、
+  /// 第三层同样如此。这时改为让末尾内容贴住视口底部，即把偏移设为
+  /// `正向内容高度 - 视口高度`（负值），不足的前文由反向 sliver 补上；
+  /// 前文也不够时 clamp 到 minScrollExtent，从内容起点顺排。
   Future<void> _resetScrollToAnchor({bool showHeader = false}) async {
     if (!mounted) return;
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_scroll.hasClients) return;
-    final total = _totalFloors;
-    // 锚点落在当前已加载段末尾时不要贴顶：否则最后一楼会跑到屏幕最上方，
-    // 下方只剩余留白。阅读进度恢复到末尾正是这种情况。
-    final bool atTail = !showHeader &&
-        total > 0 &&
-        _anchor >= _maxNumber &&
-        !_hasMoreAfter;
-
     final pos = _scroll.position;
+
+    // 计算锚点及之后所有楼层的总高度（正向 sliver 的实际内容高度）。
+    // 只有末尾已全部加载且这些楼层都已构建时才能算准；否则按贴顶处理。
+    double? forwardExtent;
+    if (!showHeader && !_hasMoreAfter) {
+      var sum = 0.0;
+      var complete = true;
+      for (final n in _sortedNumbers) {
+        if (n < _anchor) continue;
+        final box = _keys[n]?.currentContext?.findRenderObject();
+        if (box is! RenderBox || !box.attached || !box.hasSize) {
+          complete = false;
+          break;
+        }
+        sum += box.size.height;
+        // 楼层上方的 1px 分隔线也属于正向 sliver（第 1 楼没有）。
+        if (n > 1) sum += 1;
+      }
+      if (complete) {
+        sum += 72 + MediaQuery.of(context).padding.bottom;
+        forwardExtent = sum;
+      }
+    }
+
     final double want;
     if (showHeader) {
       want = pos.minScrollExtent;
-    } else if (atTail) {
-      // 贴底：最后一楼完整落在视口里，下面那条留白正好被吃掉。
-      //
-      // 不能直接拿 maxScrollExtent 当贴底目标：内容不满一屏时它为 0，
-      // 此处的 0 只代表「锚点层贴住视口顶边」，照它跳会把最后一层顶到
-      // 页面最上方。这里按锚点层实际高度和底部留白算出正向内容高度，
-      // 让 offset = 正向高度 - 视口高度；如果前文不够长、clamp 到
-      // minScrollExtent，就从本段内容起点顺排，空白留在末尾。
-      final anchorBox = _keys[_anchor]?.currentContext?.findRenderObject();
-      if (anchorBox is RenderBox && anchorBox.attached && anchorBox.hasSize) {
-        final forwardExtent = anchorBox.size.height +
-            72 +
-            MediaQuery.of(context).padding.bottom;
-        want = forwardExtent - pos.viewportDimension;
-      } else {
-        want = pos.maxScrollExtent > 0
-            ? pos.maxScrollExtent
-            : pos.minScrollExtent;
-      }
+    } else if (forwardExtent != null &&
+        forwardExtent < pos.viewportDimension) {
+      want = forwardExtent - pos.viewportDimension;
     } else {
       want = 0.0;
     }
