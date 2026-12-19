@@ -201,7 +201,8 @@ void main() {
           .whereType<String>()
           .toList();
       expect(near, isNotEmpty, reason: '应按服务端进度取目标附近的一页');
-      expect(near.first, '35');
+      // 打开帖子时直接定位到记录的楼层本身，不再落在下一层。
+      expect(near.first, '34');
 
       // 定位到中段会留一个 2.5s 的重试 Timer，销毁页面后要把时间走完，
       // 否则测试框架会因「树已销毁但还有待处理 Timer」报错。

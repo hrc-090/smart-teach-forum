@@ -148,15 +148,26 @@ class _DiscussionPageState extends State<DiscussionPage> {
   /// 用户是否真的滚过这条列表。
   bool _userScrolled = false;
 
+  /// 是否记录并恢复阅读楼层（设置里的开关）。
+  bool _rememberReadFloor = true;
+
   @override
   void initState() {
     super.initState();
     var testMode = widget.testData;
     if (!testMode) {
       try {
-        testMode = context.read<SettingsState>().testPostDetail;
+        final settings = context.read<SettingsState>();
+        testMode = settings.testPostDetail;
+        _rememberReadFloor = settings.rememberReadFloor;
       } on ProviderNotFoundException {
         testMode = false;
+      }
+    } else {
+      try {
+        _rememberReadFloor = context.read<SettingsState>().rememberReadFloor;
+      } on ProviderNotFoundException {
+        _rememberReadFloor = true;
       }
     }
     _testMode = testMode;
@@ -239,11 +250,9 @@ class _DiscussionPageState extends State<DiscussionPage> {
     _maxNumber = hi;
   }
 
-  /// 首次加载。目标楼层按网页端口径：`min(总楼层, 已读楼层 + 1)`。
-  ///
-  /// 网页端在 `DiscussionListItem.tsx` 里就是
-  /// `jumpTo = Math.min(lastPostNumber, (lastReadPostNumber || 0) + 1)`，
-  /// 即落在「已读的下一层」，不是已读那一层本身。
+  /// 首次加载。目标楼层取上次记录的楼层（服务端 `lastReadPostNumber` 或本地
+  /// `read_progress_*` 中较大者），打开帖子时直接定位到那一层。
+  /// 设置里关掉「记录阅读楼层」后不再恢复，从第 1 楼开始。
   Future<void> _bootstrap() async {
     try {
       final prefsFuture = SharedPreferences.getInstance();
@@ -258,7 +267,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
       _subscription = discussion.subscription;
       final local = prefs.getInt(_progressKey) ?? 0;
       // 服务端是权威值；本地值可能更新（刚读完但同步请求失败），取较大者。
-      final saved = local > server ? local : server;
+      final saved = _rememberReadFloor ? (local > server ? local : server) : 0;
       _maxReadFloor = saved;
 
       var target = 1;
@@ -266,7 +275,6 @@ class _DiscussionPageState extends State<DiscussionPage> {
       if (explicit > 0) {
         target = explicit;
       } else if (saved > 0) {
-        // 直接定位到上次看到的楼层。
         target = saved;
       }
       if (total > 0 && target > total) target = total;
@@ -740,19 +748,18 @@ class _DiscussionPageState extends State<DiscussionPage> {
       _currentFloor = topFloor;
     }
     if (topFloor <= 0) return;
-    // 实时记录当前楼层，可前进也可后退；下次打开直接定位到这里。
-    // 贴底显示最后一楼时视口顶部是更早的楼层，此时视为已读到末尾。
-    final atTail = _maxNumber > 0 &&
-        _anchor >= _maxNumber &&
-        !_hasMoreAfter &&
-        pos.pixels <= pos.maxScrollExtent + 1;
-    final floor = atTail ? _maxNumber : topFloor;
+    // 没滚动过就不记进度：首屏落位后的自动计算只反映初始位置，
+    // 记下来会让短帖一打开就「读完」，也会让长帖每次打开都往前漂。
+    if (!_userScrolled || !_rememberReadFloor) return;
+    // 记录视口底边所在的楼层（已读到的最深一层），而不是顶边楼层，
+    // 否则进度会停在屏幕最上面那一层，看起来总是旧楼层。
+    final floor = bottomFloor > 0 ? bottomFloor : topFloor;
     if (floor != _maxReadFloor) {
       _maxReadFloor = floor;
       _persistProgress(floor);
     }
     // 服务端口径只前进，只在超过已同步楼层时提交。
-    _syncServerProgress(bottomFloor > floor ? bottomFloor : floor);
+    _syncServerProgress(floor);
   }
 
   void _schedulePositionCalc() {
@@ -763,7 +770,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
 
   /// 把进度写到服务端。只提交更大的楼层，游客不发，加载中不发。
   void _syncServerProgress(int floor, {bool force = false}) {
-    if (_testMode || !_canSyncProgress) return;
+    if (_testMode || !_canSyncProgress || !_rememberReadFloor) return;
     if (floor <= 1 || floor <= _serverReadFloor) return;
     if (_loading || _loadingEarlier || _loadingMore) return;
     final now = DateTime.now();
@@ -783,7 +790,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
   }
 
   Future<void> _persistProgress(int floor, {bool force = false}) async {
-    if (floor <= 0) return;
+    if (floor <= 0 || !_rememberReadFloor) return;
     final now = DateTime.now();
     if (!force &&
         _lastProgressSave != null &&

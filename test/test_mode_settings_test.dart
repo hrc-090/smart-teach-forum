@@ -17,6 +17,17 @@ void main() {
     expect(settings.testTags, isFalse);
   });
 
+  test('记录阅读楼层开关默认开启并持久化', () async {
+    final settings = SettingsState();
+    await settings.load();
+    expect(settings.rememberReadFloor, isTrue);
+
+    await settings.setRememberReadFloor(false);
+    final restored = SettingsState();
+    await restored.load();
+    expect(restored.rememberReadFloor, isFalse);
+  });
+
   test('功能测试开关写入后重新加载仍保持', () async {
     final settings = SettingsState();
     await settings.load();
