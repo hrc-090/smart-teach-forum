@@ -69,8 +69,22 @@ void main() {
     expect(tester.widgetList<PostTile>(find.byType(PostTile))
         .any((t) => t.isHighlighted), isFalse);
 
-    for (var i = 0; i < 18; i++) {
-      await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
+    final scrollable = tester.state<ScrollableState>(
+      find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    final position = scrollable.position;
+    for (var i = 0; i < 30; i++) {
+      position.jumpTo(
+        (position.pixels + 300).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
       await tester.pump(const Duration(milliseconds: 160));
     }
     await tester.pump(const Duration(seconds: 2));
