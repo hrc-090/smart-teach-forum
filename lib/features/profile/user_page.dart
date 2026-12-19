@@ -49,6 +49,25 @@ class _UserPageState extends State<UserPage>
   FollowLevel? _followOverride;
   bool _followBusy = false;
 
+  /// 各 Tab 内层列表是否停在顶部。外层头部只在当前 Tab 回到顶部后才能展开。
+  final List<bool> _tabAtTop = List<bool>.filled(5, true);
+
+  bool get _activeTabAtTop {
+    final i = _tab.index;
+    return i >= 0 && i < _tabAtTop.length ? _tabAtTop[i] : true;
+  }
+
+  /// 包一层监听，记录该 Tab 内层列表是否在顶部。
+  Widget _trackTabTop(int index, Widget child) {
+    return NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        _tabAtTop[index] = n.metrics.pixels <= n.metrics.minScrollExtent + 0.5;
+        return false;
+      },
+      child: child,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -306,6 +325,10 @@ class _UserPageState extends State<UserPage>
 
     return Scaffold(
       body: NestedScrollView(
+        // NestedScrollView 在多个内层列表同时存在时，会因某个未激活 Tab
+        // 停在顶部而把下拉位移直接交给外层，导致当前列表还没回顶封面就被
+        // 拉下来。这里限制外层只在当前 Tab 真正回到顶部后才展开。
+        physics: _ExpandOnlyAtTopPhysics(canExpand: () => _activeTabAtTop),
         headerSliverBuilder: (context, innerBoxIsScrolled) {
           return [
             SliverOverlapAbsorber(
@@ -405,46 +428,61 @@ class _UserPageState extends State<UserPage>
         body: TabBarView(
           controller: _tab,
           children: [
-            Builder(
-              builder: (context) => PostList(
-                author: username,
-                commentsOnly: true,
-                testData: _testMode,
-                overlapHandle:
-                    NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+            _trackTabTop(
+              0,
+              Builder(
+                builder: (context) => PostList(
+                  author: username,
+                  commentsOnly: true,
+                  testData: _testMode,
+                  overlapHandle:
+                      NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                ),
               ),
             ),
-            Builder(
-              builder: (context) => DiscussionList(
-                author: username,
-                sort: '-createdAt',
-                testData: _testMode,
-                overlapHandle:
-                    NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+            _trackTabTop(
+              1,
+              Builder(
+                builder: (context) => DiscussionList(
+                  author: username,
+                  sort: '-createdAt',
+                  testData: _testMode,
+                  overlapHandle:
+                      NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                ),
               ),
             ),
-            Builder(
-              builder: (context) => _BadgesTab(
-                userId: u.id,
-                testData: _testMode,
-                overlapHandle:
-                    NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+            _trackTabTop(
+              2,
+              Builder(
+                builder: (context) => _BadgesTab(
+                  userId: u.id,
+                  testData: _testMode,
+                  overlapHandle:
+                      NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                ),
               ),
             ),
-            Builder(
-              builder: (context) => PostList(
-                votedUserId: u.id,
-                testData: _testMode,
-                overlapHandle:
-                    NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+            _trackTabTop(
+              3,
+              Builder(
+                builder: (context) => PostList(
+                  votedUserId: u.id,
+                  testData: _testMode,
+                  overlapHandle:
+                      NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                ),
               ),
             ),
-            Builder(
-              builder: (context) => PostList(
-                mentionedUserId: u.id,
-                testData: _testMode,
-                overlapHandle:
-                    NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+            _trackTabTop(
+              4,
+              Builder(
+                builder: (context) => PostList(
+                  mentionedUserId: u.id,
+                  testData: _testMode,
+                  overlapHandle:
+                      NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                ),
               ),
             ),
           ],
@@ -946,5 +984,36 @@ class _HeaderBlur extends StatelessWidget {
         child: child,
       ),
     );
+  }
+}
+
+/// 让 NestedScrollView 的折叠头部只在当前 Tab 的内层列表回到顶部后展开。
+///
+/// NestedScrollView 在 TabBarView 保留多个内层滚动位置时，会把某个停在
+/// 顶部的未激活 Tab 的 overscroll 当成外层下拉量，导致当前列表明明还
+/// 没滑回顶部，封面却先被拉下来。外层 `pixels` 减小即展开头部，这里在
+/// 当前 Tab 未回顶时吞掉这部分位移。
+class _ExpandOnlyAtTopPhysics extends ClampingScrollPhysics {
+  const _ExpandOnlyAtTopPhysics({
+    required this.canExpand,
+    super.parent,
+  });
+
+  final bool Function() canExpand;
+
+  @override
+  _ExpandOnlyAtTopPhysics applyTo(ScrollPhysics? ancestor) {
+    return _ExpandOnlyAtTopPhysics(
+      canExpand: canExpand,
+      parent: buildParent(ancestor),
+    );
+  }
+
+  @override
+  double applyBoundaryConditions(ScrollMetrics position, double value) {
+    if (value < position.pixels && !canExpand()) {
+      return value - position.pixels;
+    }
+    return super.applyBoundaryConditions(position, value);
   }
 }
