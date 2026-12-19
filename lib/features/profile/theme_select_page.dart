@@ -48,7 +48,6 @@ class _ThemeSelectPageState extends State<ThemeSelectPage> {
           ListTile(
             leading: const Icon(Icons.brightness_6_outlined),
             title: const Text('主题模式'),
-            subtitle: Text('当前模式：${_modeLabel(settings.themeMode)}'),
             onTap: () => _pickThemeMode(settings),
           ),
           const Divider(height: 1),
@@ -74,10 +73,6 @@ class _ThemeSelectPageState extends State<ThemeSelectPage> {
               ),
               title: Text(
                 '调色板风格',
-                style: settings.dynamicColor ? TextStyle(color: disabled) : null,
-              ),
-              subtitle: Text(
-                settings.themeVariant.variantName,
                 style: settings.dynamicColor ? TextStyle(color: disabled) : null,
               ),
               trailing: Icon(
