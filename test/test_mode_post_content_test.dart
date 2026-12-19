@@ -44,6 +44,8 @@ void main() {
     expect(plain, contains('<ul>'));
     expect(plain, contains('<ol>'));
     expect(plain, contains('class="spoiler"'));
+    expect(plain, contains('class="UserMention"'));
+    expect(plain, contains('class="PostMention"'));
   });
 
   testWidgets('测试帖正文渲染媒体卡片与 BBCode 块且不抛异常', (tester) async {
@@ -63,6 +65,49 @@ void main() {
     expect(find.text('BBCode 黑幕 / 折叠块'), findsOneWidget);
     expect(find.textContaining('BBCode 提示'), findsWidgets);
     expect(find.textContaining('行内黑幕文本'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('测试帖提及渲染为可点击的用户提及与楼层提及', (tester) async {
+    tester.binding.window.physicalSizeTestValue = const Size(800, 2400);
+    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+    addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+    String? tappedUser;
+    String? tappedDiscussion;
+    int? tappedFloor;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: HtmlContent(
+              html: TestFixtures.posts.first.contentHtml,
+              onUserLink: (username) => tappedUser = username,
+              onFloorLink: (discussionId, number) {
+                tappedDiscussion = discussionId;
+                tappedFloor = number;
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final userMention = find.text('@示例作者');
+    final postMention = find.text('@回复用户 #2');
+    expect(userMention, findsOneWidget);
+    expect(postMention, findsOneWidget);
+
+    await tester.tap(userMention);
+    await tester.pump();
+    expect(tappedUser, 'demo_author');
+
+    await tester.tap(postMention);
+    await tester.pump();
+    expect(tappedDiscussion, '0');
+    expect(tappedFloor, 2);
     expect(tester.takeException(), isNull);
   });
 }

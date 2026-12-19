@@ -16,6 +16,7 @@ import 'package:smart_teach_client/features/profile/profile_page.dart';
 import 'package:smart_teach_client/features/profile/user_page.dart';
 import 'package:smart_teach_client/features/tags/tag_discussions_page.dart';
 import 'package:smart_teach_client/features/tags/tags_page.dart';
+import 'package:smart_teach_client/widgets/discussion_card.dart';
 
 final List<Uri> _requests = [];
 
@@ -81,10 +82,21 @@ void main() {
     await settings.setTestHome(true);
     expect(settings.testPostDetail, isFalse);
 
-    await _pump(tester, settings, auth, const HomePage());
+    await _pump(tester, settings, auth, const HomePage(),
+        size: const Size(390, 1400));
 
     expect(_requests, isEmpty);
     expect(find.text('测试帖子详情：功能测试与富文本示例'), findsWidgets);
+    for (final label in ['超级置顶', '置顶', '板块置顶']) {
+      expect(
+        find.descendant(
+          of: find.byType(DiscussionCard),
+          matching: find.byTooltip(label),
+        ),
+        findsOneWidget,
+        reason: '首页示例应同时展示 $label 样式',
+      );
+    }
 
     await tester.tap(find.text('测试帖子详情：功能测试与富文本示例').first);
     await _settle(tester);

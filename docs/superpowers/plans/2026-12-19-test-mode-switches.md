@@ -162,3 +162,10 @@ Expected: 默认值、写入、重载均通过。
 - `TestFixtures` 主帖补充 BBCode 渲染结果（粗细斜体下划线删除线、引用、列表、警告框、折叠块、行内黑幕、代码块）以及 s9e 形态的哔哩哔哩视频和网易云音乐 iframe 嵌入。
 - 新增 `test/test_mode_post_content_test.dart` 验证嵌入解析为 bilibili/netease 占位块、BBCode 块切分与页面渲染。
 - 新增 `test/test_mode_read_progress_test.dart` 验证测试详情滚到底后保存本地进度、退出重进定位到上次楼层、全程 0 网络请求。
+
+
+### Task 8: 首页三种置顶样式与测试帖提及
+
+- `TestFixtures.discussions` 的示例数据覆盖 `isStickiest`（超级置顶，两枚针）、`isSticky`（普通置顶，一枚针）、`isTagSticky`（板块置顶，一枚针），并让三种样式在首页各排序页签的前三张卡片内出现。
+- 测试帖正文加入 `UserMention`（@示例作者）与 `PostMention`（@回复用户 #2）s9e 渲染结果；测试模式点用户提及进入测试个人主页，点楼层提留在测试帖内跳转。
+- 在 `test_mode_widget_test.dart` 断言首页三种置顶 Tooltip 均出现；在 `test_mode_post_content_test.dart` 断言提及渲染与点击回调。
