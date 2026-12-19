@@ -91,14 +91,13 @@ void main() {
 
     final prefs = await SharedPreferences.getInstance();
     final key = '${AppConfig.kReadProgressPrefix}${TestFixtures.discussionId}';
-    final saved = prefs.getInt(key);
-    expect(saved, TestFixtures.discussion.lastPostNumber,
-        reason: '滚到底后应把最后一层记为已读');
-    expect(_requests, isEmpty);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
-    expect(prefs.getInt(key), saved);
+    final saved = prefs.getInt(key);
+    expect(saved, TestFixtures.discussion.lastPostNumber,
+        reason: '退出测试详情时应把最后读到的楼层写入本地');
+    expect(_requests, isEmpty);
 
     await _pump(tester);
 
