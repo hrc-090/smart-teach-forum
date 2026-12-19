@@ -136,6 +136,11 @@ class _DiscussionPageState extends State<DiscussionPage> {
   /// 首屏锚点是否已落位。落位前一律不做自动补前文。
   bool _anchored = false;
 
+  /// 首屏落位是否已经完成。完成前列表以 Offstage 渲染：既参与布局
+  /// （能算出目标偏移），又不会先把锚点楼层画在最上方再跳走，
+  /// 避免「闪一下最上方，再被拽到末尾」的跳动。
+  bool _placed = false;
+
   /// 上一次的滚动偏移，仅用于诊断日志。
   double _lastPixels = 0;
 
@@ -284,6 +289,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
       // 落在第 1 楼时页头（标题 / 板块 / 作者）在锚点上方，要把偏移推到
       // 列表最顶端才能看见它；落在中间楼层时锚点贴住视口顶部即可。
       await _resetScrollToAnchor(showHeader: _anchor <= 1);
+      if (mounted) setState(() => _placed = true);
       // 等一帧再做首次进度计算，此时楼层已有真实高度。
       _schedulePositionCalc();
       AppLogger.instance.i(
@@ -299,6 +305,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
       setState(() {
         _error = e.toString();
         _loading = false;
+        _placed = true;
       });
     }
   }
@@ -381,6 +388,9 @@ class _DiscussionPageState extends State<DiscussionPage> {
     }
     final target = want.clamp(pos.minScrollExtent, pos.maxScrollExtent);
     if (pos.pixels != target) {
+      // 先记下目标偏移再跳：jumpTo 会同步触发 _onScroll，若仍拿旧偏移
+      // 比较，程序自己的落位会被当成用户滚动。
+      _lastPixels = target;
       pos.jumpTo(target);
     }
     _lastPixels = target;
@@ -1474,7 +1484,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
     final reverseCount = _anchor - _minNumber;
     final forwardCount = _maxNumber - _anchor + 1;
 
-    return CustomScrollView(
+    final list = CustomScrollView(
       controller: _scroll,
       // 中心锚点：偏移 0 时锚点楼层的顶部贴住视口顶部。
       center: _centerKey,
@@ -1521,6 +1531,8 @@ class _DiscussionPageState extends State<DiscussionPage> {
         ),
       ],
     );
+    // 首屏落位前不显示列表，防止先画出锚点贴顶的画面再跳到末尾。
+    return Offstage(offstage: !_placed, child: list);
   }
 
   Widget _buildFloor(int number) {
