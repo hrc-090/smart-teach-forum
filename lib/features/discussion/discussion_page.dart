@@ -114,7 +114,8 @@ class _DiscussionPageState extends State<DiscussionPage> {
   /// 服务端已确认的阅读楼层（Flarum 的 `lastReadPostNumber`）。
   int _serverReadFloor = 0;
 
-  /// 读到过的最深楼层。进度只前进不后退，与网页端一致。
+  /// 当前阅读进度楼层。随滚动实时更新，可前进也可后退，
+  /// 下次打开直接定位到这一层。
   int _maxReadFloor = 0;
 
   DateTime? _lastProgressSave;
@@ -145,11 +146,6 @@ class _DiscussionPageState extends State<DiscussionPage> {
   double _lastPixels = 0;
 
   /// 用户是否真的滚过这条列表。
-  ///
-  /// 阅读进度按「视口底边那一层」记，短帖一屏就能显示完，首屏一落位
-  /// 底边就已经是最后一层，于是「打开即读完」——下次再进来
-  /// `已读 + 1` 被夹到总楼层，直接跳到末尾。必须等用户实际滚动过
-  /// 才认为他在读，否则一律停在第 1 楼。
   bool _userScrolled = false;
 
   @override
@@ -270,7 +266,8 @@ class _DiscussionPageState extends State<DiscussionPage> {
       if (explicit > 0) {
         target = explicit;
       } else if (saved > 0) {
-        target = saved + 1;
+        // 直接定位到上次看到的楼层。
+        target = saved;
       }
       if (total > 0 && target > total) target = total;
       if (target < 1) target = 1;
@@ -742,14 +739,20 @@ class _DiscussionPageState extends State<DiscussionPage> {
       // 重新解析一遍正文 HTML，正是长文滚动卡顿的来源。
       _currentFloor = topFloor;
     }
-    // 没滚动过就不记进度。否则短帖一打开就把整帖标成已读，
-    // 下次进来直接被送到末尾。
-    if (!_userScrolled) return;
-    if (bottomFloor > _maxReadFloor) {
-      _maxReadFloor = bottomFloor;
-      _persistProgress(bottomFloor);
-      _syncServerProgress(bottomFloor);
+    if (topFloor <= 0) return;
+    // 实时记录当前楼层，可前进也可后退；下次打开直接定位到这里。
+    // 贴底显示最后一楼时视口顶部是更早的楼层，此时视为已读到末尾。
+    final atTail = _maxNumber > 0 &&
+        _anchor >= _maxNumber &&
+        !_hasMoreAfter &&
+        pos.pixels <= pos.maxScrollExtent + 1;
+    final floor = atTail ? _maxNumber : topFloor;
+    if (floor != _maxReadFloor) {
+      _maxReadFloor = floor;
+      _persistProgress(floor);
     }
+    // 服务端口径只前进，只在超过已同步楼层时提交。
+    _syncServerProgress(bottomFloor > floor ? bottomFloor : floor);
   }
 
   void _schedulePositionCalc() {

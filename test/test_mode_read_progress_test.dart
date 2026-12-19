@@ -68,7 +68,7 @@ void main() {
   testWidgets('阅读记忆落在末尾且内容不满一屏时，不把最后一层顶到最上方',
       (tester) async {
     final key = '${AppConfig.kReadProgressPrefix}${TestFixtures.discussionId}';
-    SharedPreferences.setMockInitialValues({key: 7});
+    SharedPreferences.setMockInitialValues({key: 8});
 
     await _pump(tester, size: const Size(390, 5000));
 
@@ -132,7 +132,7 @@ void main() {
         .widgetList<PostTile>(find.byType(PostTile))
         .where((t) => t.isHighlighted)
         .toList();
-    final expectedTarget = saved >= total ? total : saved + 1;
+    final expectedTarget = saved;
     expect(highlighted, hasLength(1));
     expect(highlighted.single.post.number, expectedTarget);
     expect(find.textContaining('第 8 楼'), findsOneWidget);
