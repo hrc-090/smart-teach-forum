@@ -1,3 +1,4 @@
+import 'package:flex_seed_scheme/flex_seed_scheme.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -187,6 +188,7 @@ class AuthState extends ChangeNotifier {
 class SettingsState extends ChangeNotifier {
   ThemeMode _themeMode = ThemeMode.system;
   int _themePresetIndex = 0;
+  FlexSchemeVariant _themeVariant = FlexSchemeVariant.material3Legacy;
   bool _dynamicColor = true;
   bool _toolbarLabels = true;
   PageTransitionType _pageTransition = PageTransitionType.fadeUpwards;
@@ -210,6 +212,7 @@ class SettingsState extends ChangeNotifier {
       kThemePresets[_themePresetIndex.clamp(0, kThemePresets.length - 1)];
   int get themePresetIndex =>
       _themePresetIndex.clamp(0, kThemePresets.length - 1);
+  FlexSchemeVariant get themeVariant => _themeVariant;
   Color get accentColor => themePreset.primary;
   bool get dynamicColor => _dynamicColor;
 
@@ -241,7 +244,23 @@ class SettingsState extends ChangeNotifier {
     } else {
       _themeMode = ThemeMode.system;
     }
-    _themePresetIndex = prefs.getInt(AppConfig.kThemePreset) ?? 0;
+    final seedIndex = prefs.getInt(AppConfig.kThemeSeed);
+    if (seedIndex != null) {
+      _themePresetIndex = seedIndex;
+    } else {
+      // 旧版只保存了 6 个配色预设的下标，迁移到最接近的新种子色。
+      final legacyIndex = prefs.getInt(AppConfig.kThemePreset);
+      _themePresetIndex = legacyIndex != null &&
+              legacyIndex >= 0 &&
+              legacyIndex < kLegacyThemePresetToSeed.length
+          ? kLegacyThemePresetToSeed[legacyIndex]
+          : 0;
+    }
+    final variantName = prefs.getString(AppConfig.kThemeVariant);
+    _themeVariant = FlexSchemeVariant.values.firstWhere(
+      (v) => v.name == variantName,
+      orElse: () => FlexSchemeVariant.material3Legacy,
+    );
     _dynamicColor = prefs.getBool(AppConfig.kDynamicColor) ?? true;
     _toolbarLabels = prefs.getBool(AppConfig.kToolbarLabels) ?? true;
     final pt = prefs.getString(AppConfig.kPageTransition);
@@ -297,7 +316,14 @@ class SettingsState extends ChangeNotifier {
     _themePresetIndex = index;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(AppConfig.kThemePreset, index);
+    await prefs.setInt(AppConfig.kThemeSeed, index);
+  }
+
+  Future<void> setThemeVariant(FlexSchemeVariant variant) async {
+    _themeVariant = variant;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(AppConfig.kThemeVariant, variant.name);
   }
 
   Future<void> setDynamicColor(bool value) async {

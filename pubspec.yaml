@@ -89,6 +89,8 @@ dependencies:
   webview_flutter_android: ^4.0.0
   # Android 12+ 动态取色
   dynamic_color: ^1.7.0
+  # 更多 Material 3 调色板风格（FlexSchemeVariant，共 21 种）
+  flex_seed_scheme: ^4.0.1
 
 dev_dependencies:
   flutter_test:
