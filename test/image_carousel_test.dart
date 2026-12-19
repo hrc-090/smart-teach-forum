@@ -59,6 +59,10 @@ void main() {
 
   group('容器高度跟随当前图片比例', () {
     testWidgets('横图与竖图混排，翻页后高度按各自比例变化', (tester) async {
+      tester.binding.window.physicalSizeTestValue = const Size(390, 844);
+      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
       // 模拟真实比例：第一张横图、第二张竖屏截图。
       debugSeedImageRatio('https://x/1.png', 1.9);
       debugSeedImageRatio('https://x/2.png', 0.56);

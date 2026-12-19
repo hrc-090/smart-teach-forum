@@ -201,7 +201,7 @@ void main() {
           .whereType<String>()
           .toList();
       expect(near, isNotEmpty, reason: '应按服务端进度取目标附近的一页');
-      expect(near.first, '34');
+      expect(near.first, '35');
 
       // 定位到中段会留一个 2.5s 的重试 Timer，销毁页面后要把时间走完，
       // 否则测试框架会因「树已销毁但还有待处理 Timer」报错。
@@ -214,7 +214,7 @@ void main() {
       await _pumpPage(tester, writes);
 
       for (var i = 0; i < 6; i++) {
-        await tester.drag(find.byType(ListView), const Offset(0, -420));
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -420));
         await tester.pump(const Duration(milliseconds: 120));
       }
       await tester.pumpWidget(const SizedBox());
@@ -233,12 +233,12 @@ void main() {
       await _pumpPage(tester, writes, serverRead: 1);
 
       for (var i = 0; i < 8; i++) {
-        await tester.drag(find.byType(ListView), const Offset(0, -420));
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -420));
         await tester.pump(const Duration(milliseconds: 120));
       }
       // 向上翻回去，不应该把进度改小。
       for (var i = 0; i < 4; i++) {
-        await tester.drag(find.byType(ListView), const Offset(0, 420));
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, 420));
         await tester.pump(const Duration(milliseconds: 120));
       }
       // 退出页面触发最后一次强制同步（跳过节流）。

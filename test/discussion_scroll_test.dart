@@ -131,7 +131,7 @@ void main() {
 
     // 向下滚到底，触发加载更多
     for (var i = 0; i < 12; i++) {
-      await tester.drag(find.byType(ListView), const Offset(0, -420));
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -420));
       await tester.pump(const Duration(milliseconds: 120));
     }
     await tester.pumpAndSettle();
@@ -140,7 +140,7 @@ void main() {
 
     // 一路向上滚到顶部，途中会触发「加载更早楼层」
     for (var i = 0; i < 30; i++) {
-      await tester.drag(find.byType(ListView), const Offset(0, 420));
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 420));
       await tester.pump(const Duration(milliseconds: 120));
       // ignore: avoid_print
       if (i % 5 == 0) print('上滚第 $i 次 pixels=${pos.pixels} max=${pos.maxScrollExtent}');

@@ -149,17 +149,16 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('签到后：收缩成一行「今日已签到」，不再消失', (tester) async {
+  testWidgets('冷启动时今日已签到：不显示紧凑条，不占首屏', (tester) async {
     ApiClient.instance.httpClient = MockClient(
       (request) async => _json(_forum(canCheckin: false, continuous: 4)),
     );
 
     await _pumpBanner(tester, await _auth());
 
-    expect(find.textContaining('今日已签到'), findsOneWidget);
-    expect(find.textContaining('连续 4 天'), findsOneWidget);
-    // 已签到就不该再有签到按钮
+    expect(find.textContaining('今日已签到'), findsNothing);
     expect(find.text('签到领积分 +5'), findsNothing);
+    expect(find.byType(CheckinBanner), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -188,12 +187,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('已签到的一行状态条也能点叉收起', (tester) async {
-    ApiClient.instance.httpClient = MockClient(
-      (request) async => _json(_forum(canCheckin: false, continuous: 4)),
-    );
+  testWidgets('签到后的一行状态条也能点叉收起', (tester) async {
+    ApiClient.instance.httpClient = MockClient((request) async {
+      if (request.method == 'PATCH') {
+        return _json(<String, dynamic>{
+          'data': <String, dynamic>{
+            'type': 'users',
+            'id': '7',
+            'attributes': <String, dynamic>{
+              'username': 'hurui',
+              'displayName': 'hurui',
+              'canCheckin': false,
+              'canCheckinContinuous': true,
+              'totalContinuousCheckIn': 4,
+            },
+          },
+        });
+      }
+      return _json(_forum(canCheckin: true, continuous: 3));
+    });
 
     await _pumpBanner(tester, await _auth());
+    await tester.tap(find.text('签到领积分 +5'));
+    await tester.pump();
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.textContaining('今日已签到'), findsOneWidget);
     expect(find.byIcon(Icons.close_rounded), findsOneWidget);
     await tester.tap(find.byIcon(Icons.close_rounded));
     await tester.pump();
