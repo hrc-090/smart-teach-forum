@@ -236,7 +236,7 @@ class _HtmlContentState extends State<HtmlContent> {
               width: width,
             ));
           } else if (block.html.trim().isNotEmpty) {
-            children.addAll(_textBlocks(context, block.html, imageUrls, width));
+            children.addAll(_textBlocks(context, block.html, imageUrls, width, blockIndex: i));
           }
         }
 
@@ -259,22 +259,25 @@ class _HtmlContentState extends State<HtmlContent> {
     BuildContext context,
     String segment,
     List<String> imageUrls,
-    double width,
-  ) {
+    double width, {
+    required int blockIndex,
+  }) {
     final chunks = splitLongHtml(segment);
     if (chunks.length == 1) {
       return [
-        _htmlWidget(context, chunks.first, imageUrls, selectable: true),
+        _htmlWidget(context, chunks.first, imageUrls,
+            selectable: true, slot: '$blockIndex:0'),
       ];
     }
     return [
-      _htmlWidget(context, chunks.first, imageUrls, selectable: true),
+      _htmlWidget(context, chunks.first, imageUrls,
+          selectable: true, slot: '$blockIndex:0'),
       for (var i = 1; i < chunks.length; i++)
         _LazyMount(
           key: ValueKey('lazy-text:${segment.hashCode}:$i'),
           estimatedHeight: _estimateTextHeight(chunks[i], width),
-          child:
-              _htmlWidget(context, chunks[i], imageUrls, selectable: true),
+          child: _htmlWidget(context, chunks[i], imageUrls,
+              selectable: true, slot: '$blockIndex:$i'),
         ),
     ];
   }
@@ -284,9 +287,11 @@ class _HtmlContentState extends State<HtmlContent> {
     String segment,
     List<String> imageUrls, {
     bool selectable = false,
+    required String slot,
   }) {
-    // 缓存键要带上可选标志：同一段文字在两种模式下渲染结果不同。
-    final key = selectable ? 'sel:$segment' : segment;
+    // 缓存键要带上可选标志和槽位：flutter_html 的 Html 每次构造都会新建
+    // GlobalKey，同一段 HTML（如多个 <hr>）若复用同一个实例会重复 GlobalKey。
+    final key = '${selectable ? 'sel' : 'raw'}:$slot:$segment';
     return _htmlCache.putIfAbsent(
       key,
       () => _buildHtml(context, segment, imageUrls, selectable: selectable),
