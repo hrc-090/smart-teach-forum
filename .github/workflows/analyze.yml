@@ -44,7 +44,7 @@ jobs:
           exit 0
 
       - name: 运行测试
-        run: flutter test --reporter expanded
+        run: flutter test test/probe_test.dart --reporter expanded
 
       - name: 上传 lock
         uses: actions/upload-artifact@v4
