@@ -7,22 +7,26 @@ import 'package:smart_teach_client/widgets/html_content.dart';
 void main() {
   final guide = File('test/fixtures/guide_post.html').readAsStringSync();
   final sections = guide.split(RegExp(r'\n<hr>\n'));
-  String join(int from, int to) => sections.sublist(from, to).join('\n<hr>\n');
-  for (var n = 1; n <= sections.length; n++) {
-    final part = join(0, n);
-    testWidgets('prefix $n', (tester) async {
+  final cases = <String, String>{};
+  final s11 = sections[11];
+  for (var i = 0; i < 11; i++) {
+    cases['pair_$i'] = '${sections[i]}\n<hr>\n$s11';
+  }
+  cases['skip11'] = '${sections.sublist(0, 11).join('\n<hr>\n')}\n<hr>\n${sections[12]}';
+  cases['only_11'] = s11;
+  cases['s10_s11'] = '${sections[10]}\n<hr>\n$s11';
+  cases['s9_s10_s11'] = '${sections.sublist(9, 12).join('\n<hr>\n')}';
+  for (final e in cases.entries) {
+    final part = e.value;
+    testWidgets(e.key, (tester) async {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(child: HtmlContent(html: part)),
         ),
       ));
-      final e = tester.takeException();
+      final err = tester.takeException();
       // ignore: avoid_print
-      print('PROBE_PREFIX n=$n len=${part.length} ${e == null ? "OK" : "FAIL"}');
-      if (e != null) {
-        // ignore: avoid_print
-        print('PROBE_LAST_SECTION_START $n ${sections[n - 1].substring(0, sections[n - 1].length < 200 ? sections[n - 1].length : 200).replaceAll('\n', ' ')}');
-      }
+      print('PROBE_CASE ${e.key} ${err == null ? "OK" : "FAIL"}');
     });
   }
 }
