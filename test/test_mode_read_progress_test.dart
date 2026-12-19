@@ -87,6 +87,29 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('阅读记忆落在倒数第二、第三层时，也不把该层顶到最上方',
+      (tester) async {
+    final key = '${AppConfig.kReadProgressPrefix}${TestFixtures.discussionId}';
+    for (final saved in [7, 6]) {
+      SharedPreferences.setMockInitialValues({key: saved});
+
+      await _pump(tester, size: const Size(390, 5000));
+
+      final highlighted = tester
+          .widgetList<PostTile>(find.byType(PostTile))
+          .firstWhere((t) => t.isHighlighted);
+      final rect = tester.getRect(find.byWidget(highlighted));
+
+      expect(highlighted.post.number, saved);
+      expect(rect.top, greaterThan(400),
+          reason: '恢复位置为第 $saved 楼时，不应把它顶到页面最上方导致底部留白');
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    }
+  });
+
   testWidgets('测试帖子详情会记住阅读楼层，重新进入从上次进度继续', (tester) async {
     await _pump(tester);
 
