@@ -51,6 +51,11 @@ class AppConfig {
   static const String kShowCardExcerpt = 'show_card_excerpt';
   static const String kToolbarLabels = 'toolbar_labels';
   static const String kShowCheckinBanner = 'show_checkin_banner';
+  static const String kTestHome = 'test_mode_home';
+  static const String kTestUserProfile = 'test_mode_user_profile';
+  static const String kTestPostDetail = 'test_mode_post_detail';
+  static const String kTestNotifications = 'test_mode_notifications';
+  static const String kTestTags = 'test_mode_tags';
 
   /// 开发者模式：签到横幅强制常驻展开态，便于观察版式。
   ///

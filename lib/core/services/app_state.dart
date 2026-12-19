@@ -197,6 +197,11 @@ class SettingsState extends ChangeNotifier {
   CardTagPosition _cardTagPosition = CardTagPosition.bottomRight;
   bool _showCardExcerpt = true;
   bool _showCheckinBanner = true;
+  bool _testHome = false;
+  bool _testUserProfile = false;
+  bool _testPostDetail = false;
+  bool _testNotifications = false;
+  bool _testTags = false;
   List<String> _recentSearches = [];
 
   ThemeMode get themeMode => _themeMode;
@@ -217,6 +222,11 @@ class SettingsState extends ChangeNotifier {
   CardTagPosition get cardTagPosition => _cardTagPosition;
   bool get showCardExcerpt => _showCardExcerpt;
   bool get showCheckinBanner => _showCheckinBanner;
+  bool get testHome => _testHome;
+  bool get testUserProfile => _testUserProfile;
+  bool get testPostDetail => _testPostDetail;
+  bool get testNotifications => _testNotifications;
+  bool get testTags => _testTags;
   List<String> get recentSearches => List.unmodifiable(_recentSearches);
 
   Future<void> load() async {
@@ -253,6 +263,13 @@ class SettingsState extends ChangeNotifier {
     _showCardExcerpt = prefs.getBool(AppConfig.kShowCardExcerpt) ?? true;
     _showCheckinBanner =
         prefs.getBool(AppConfig.kShowCheckinBanner) ?? true;
+    _testHome = prefs.getBool(AppConfig.kTestHome) ?? false;
+    _testUserProfile =
+        prefs.getBool(AppConfig.kTestUserProfile) ?? false;
+    _testPostDetail = prefs.getBool(AppConfig.kTestPostDetail) ?? false;
+    _testNotifications =
+        prefs.getBool(AppConfig.kTestNotifications) ?? false;
+    _testTags = prefs.getBool(AppConfig.kTestTags) ?? false;
     _recentSearches = prefs.getStringList(AppConfig.kRecentSearches) ?? [];
     notifyListeners();
   }
@@ -347,6 +364,41 @@ class SettingsState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(AppConfig.kShowCheckinBanner, value);
+  }
+
+  Future<void> setTestHome(bool value) async {
+    _testHome = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConfig.kTestHome, value);
+  }
+
+  Future<void> setTestUserProfile(bool value) async {
+    _testUserProfile = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConfig.kTestUserProfile, value);
+  }
+
+  Future<void> setTestPostDetail(bool value) async {
+    _testPostDetail = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConfig.kTestPostDetail, value);
+  }
+
+  Future<void> setTestNotifications(bool value) async {
+    _testNotifications = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConfig.kTestNotifications, value);
+  }
+
+  Future<void> setTestTags(bool value) async {
+    _testTags = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConfig.kTestTags, value);
   }
 
   Future<void> addRecentSearch(String query) async {

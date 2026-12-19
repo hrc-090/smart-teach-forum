@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/models.dart';
 import '../core/services/app_state.dart';
 import '../core/services/forum_service.dart';
+import '../core/test_fixtures.dart';
 import '../features/discussion/discussion_page.dart';
 import '../features/profile/user_page.dart';
 import '../features/tags/tag_discussions_page.dart';
@@ -23,6 +24,7 @@ class DiscussionList extends StatefulWidget {
     this.overlapHandle,
     this.showTags = true,
     this.header,
+    this.testData = false,
   }) : super(key: key);
 
   final String sort;
@@ -41,6 +43,9 @@ class DiscussionList extends StatefulWidget {
   /// 放在滚动视图内部而不是外层 Column：横幅要跟着列表一起向上滚走，
   /// 并且在 NestedScrollView 下只会被固定的标题栏盖住，不会压住标题栏。
   final Widget? header;
+
+  /// 功能测试模式：使用内置示例数据，不请求接口。
+  final bool testData;
 
   @override
   State<DiscussionList> createState() => _DiscussionListState();
@@ -69,7 +74,8 @@ class _DiscussionListState extends State<DiscussionList>
     if (oldWidget.sort != widget.sort ||
         oldWidget.tagSlug != widget.tagSlug ||
         oldWidget.query != widget.query ||
-        oldWidget.author != widget.author) {
+        oldWidget.author != widget.author ||
+        oldWidget.testData != widget.testData) {
       _refresh();
     }
   }
@@ -87,19 +93,31 @@ class _DiscussionListState extends State<DiscussionList>
       _error = null;
     });
     try {
-      final result = await ForumService.instance.getDiscussions(
-        sort: widget.sort,
-        tagSlug: widget.tagSlug,
-        query: widget.query,
-        author: widget.author,
-        offset: 0,
-      );
+      List<Discussion> items;
+      bool hasMore;
+      if (widget.testData) {
+        items = TestFixtures.discussions(
+          author: widget.author,
+          sort: widget.sort,
+        );
+        hasMore = false;
+      } else {
+        final result = await ForumService.instance.getDiscussions(
+          sort: widget.sort,
+          tagSlug: widget.tagSlug,
+          query: widget.query,
+          author: widget.author,
+          offset: 0,
+        );
+        items = result.items;
+        hasMore = result.hasMore;
+      }
       if (!mounted) return;
       setState(() {
         _items
           ..clear()
-          ..addAll(result.items);
-        _hasMore = result.hasMore;
+          ..addAll(items);
+        _hasMore = hasMore;
         _loading = false;
       });
     } catch (e) {
@@ -113,6 +131,10 @@ class _DiscussionListState extends State<DiscussionList>
 
   Future<void> _loadMore() async {
     if (_loading || _loadingMore || !_hasMore) return;
+    if (widget.testData) {
+      if (mounted) setState(() => _hasMore = false);
+      return;
+    }
     setState(() => _loadingMore = true);
     try {
       final result = await ForumService.instance.getDiscussions(
@@ -201,17 +223,30 @@ class _DiscussionListState extends State<DiscussionList>
         showSummary: settings.showCardExcerpt,
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) =>
-                DiscussionPage(discussionId: d.id, initialTitle: d.title),
+            builder: (_) => DiscussionPage(
+              discussionId: d.id,
+              initialTitle: d.title,
+              testData: widget.testData,
+            ),
           ),
         ),
         onAuthorTap: d.author == null
             ? null
             : () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => UserPage(user: d.author!)),
+                  MaterialPageRoute(
+                    builder: (_) => UserPage(
+                      user: d.author!,
+                      testData: widget.testData,
+                    ),
+                  ),
                 ),
         onTagTap: (tag) => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => TagDiscussionsPage(tag: tag)),
+          MaterialPageRoute(
+            builder: (_) => TagDiscussionsPage(
+              tag: tag,
+              testData: widget.testData,
+            ),
+          ),
         ),
       ),
       );

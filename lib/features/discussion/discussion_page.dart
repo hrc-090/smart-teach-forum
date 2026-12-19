@@ -13,6 +13,7 @@ import '../../core/logger.dart';
 import '../../core/models.dart';
 import '../../core/services/app_state.dart';
 import '../../core/services/forum_service.dart';
+import '../../core/test_fixtures.dart';
 import '../../core/utils.dart';
 import '../../widgets/draft_morph_fab.dart';
 import '../../widgets/html_content.dart';
@@ -51,6 +52,7 @@ class DiscussionPage extends StatefulWidget {
     required this.discussionId,
     this.initialTitle = '',
     this.initialPostNumber,
+    this.testData = false,
   }) : super(key: key);
 
   final String discussionId;
@@ -58,6 +60,9 @@ class DiscussionPage extends StatefulWidget {
 
   /// 进入后自动定位到的楼层号（如来自通知、引用跳转）。
   final int? initialPostNumber;
+
+  /// 功能测试模式：展示内置示例主题与楼层，不请求接口。
+  final bool testData;
 
   @override
   State<DiscussionPage> createState() => _DiscussionPageState();
@@ -120,6 +125,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
 
   String? _subscription;
   bool _savingSubscription = false;
+  late final bool _testMode;
 
   /// 滚动位置计算防抖，对齐网页端 PostStream 的 100ms。
   Timer? _positionDebounce;
@@ -144,18 +150,34 @@ class _DiscussionPageState extends State<DiscussionPage> {
   @override
   void initState() {
     super.initState();
+    var testMode = widget.testData;
+    if (!testMode) {
+      try {
+        testMode = context.read<SettingsState>().testPostDetail;
+      } on ProviderNotFoundException {
+        testMode = false;
+      }
+    }
+    _testMode = testMode;
     _title = widget.initialTitle;
     _scroll.addListener(_onScroll);
     AppLogger.instance.i(
       'discussion_page',
       '页面创建 #$hashCode',
       detail: 'discussion=${widget.discussionId} '
-          'initialPost=${widget.initialPostNumber ?? "-"}',
+          'initialPost=${widget.initialPostNumber ?? "-"} '
+          'testMode=$_testMode',
     );
-    _bootstrap();
-    _loadReactions();
-    _loadTags();
-    _refreshDraftPreview();
+    if (_testMode) {
+      _reactions = TestFixtures.reactions;
+      _bootstrap();
+      _refreshDraftPreview();
+    } else {
+      _bootstrap();
+      _loadReactions();
+      _loadTags();
+      _refreshDraftPreview();
+    }
   }
 
   @override
@@ -223,18 +245,17 @@ class _DiscussionPageState extends State<DiscussionPage> {
   /// 即落在「已读的下一层」，不是已读那一层本身。
   Future<void> _bootstrap() async {
     try {
-      final results = await Future.wait([
-        ForumService.instance.getDiscussion(widget.discussionId),
-        SharedPreferences.getInstance(),
-      ]);
+      final prefsFuture = SharedPreferences.getInstance();
+      final discussion = _testMode
+          ? TestFixtures.discussion
+          : await ForumService.instance.getDiscussion(widget.discussionId);
+      final prefs = await prefsFuture;
       if (!mounted) return;
-      final discussion = results[0] as Discussion;
-      final prefs = results[1] as SharedPreferences;
       final total = discussion.lastPostNumber;
       final server = discussion.lastReadPostNumber;
       _serverReadFloor = server;
       _subscription = discussion.subscription;
-      final local = prefs.getInt(_progressKey) ?? 0;
+      final local = _testMode ? 0 : (prefs.getInt(_progressKey) ?? 0);
       // 服务端是权威值；本地值可能更新（刚读完但同步请求失败），取较大者。
       final saved = local > server ? local : server;
       _maxReadFloor = saved;
@@ -249,8 +270,10 @@ class _DiscussionPageState extends State<DiscussionPage> {
       if (total > 0 && target > total) target = total;
       if (target < 1) target = 1;
 
-      final posts = await ForumService.instance
-          .getPostsNear(widget.discussionId, target, limit: 40);
+      final posts = _testMode
+          ? TestFixtures.posts
+          : await ForumService.instance
+              .getPostsNear(widget.discussionId, target, limit: 40);
       if (!mounted) return;
       _applySegment(discussion, posts, target);
       _anchored = true;
@@ -350,6 +373,14 @@ class _DiscussionPageState extends State<DiscussionPage> {
   /// 扔回第一页」的直接原因。
   Future<void> _refresh() async {
     if (_anchor <= 0) return _bootstrap();
+    if (_testMode) {
+      _applySegment(
+        TestFixtures.discussion,
+        TestFixtures.posts,
+        _anchor,
+      );
+      return;
+    }
     try {
       final discussion =
           await ForumService.instance.getDiscussion(widget.discussionId);
@@ -423,8 +454,10 @@ class _DiscussionPageState extends State<DiscussionPage> {
     }
 
     try {
-      final posts = await ForumService.instance
-          .getPostsNear(widget.discussionId, target, limit: 40);
+      final posts = _testMode
+          ? TestFixtures.posts
+          : await ForumService.instance
+              .getPostsNear(widget.discussionId, target, limit: 40);
       if (!mounted) return;
       final d = _discussion;
       if (d == null) return;
@@ -461,6 +494,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
           builder: (_) => DiscussionPage(
             discussionId: discussionId,
             initialPostNumber: number,
+            testData: _testMode,
           ),
         ),
       );
@@ -475,6 +509,10 @@ class _DiscussionPageState extends State<DiscussionPage> {
 
   Future<void> _loadMore() async {
     if (_loading || _loadingMore || !_hasMoreAfter || _byNumber.isEmpty) return;
+    if (_testMode) {
+      if (mounted) setState(() => _hasMoreAfter = false);
+      return;
+    }
     _loadingMore = true;
     final from = _maxNumber;
     try {
@@ -514,6 +552,10 @@ class _DiscussionPageState extends State<DiscussionPage> {
   /// 想要达到的效果，只是这里由布局结构天然保证，不需要事后再修位置。
   Future<void> _loadEarlier() async {
     if (_loading || _loadingEarlier || !_hasMoreBefore || _byNumber.isEmpty) {
+      return;
+    }
+    if (_testMode) {
+      if (mounted) setState(() => _hasMoreBefore = false);
       return;
     }
     final from = _minNumber;
@@ -680,7 +722,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
 
   /// 把进度写到服务端。只提交更大的楼层，游客不发，加载中不发。
   void _syncServerProgress(int floor, {bool force = false}) {
-    if (!_canSyncProgress) return;
+    if (_testMode || !_canSyncProgress) return;
     if (floor <= 1 || floor <= _serverReadFloor) return;
     if (_loading || _loadingEarlier || _loadingMore) return;
     final now = DateTime.now();
@@ -721,6 +763,10 @@ class _DiscussionPageState extends State<DiscussionPage> {
   // ---------------------------------------------------------------------
 
   Future<void> _loadReactions() async {
+    if (_testMode) {
+      if (mounted) setState(() => _reactions = TestFixtures.reactions);
+      return;
+    }
     try {
       final list = await ForumService.instance.getReactions();
       if (mounted) setState(() => _reactions = list);
@@ -730,6 +776,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
   }
 
   Future<void> _loadTags() async {
+    if (_testMode) return;
     try {
       await ForumService.instance.getTags();
       if (mounted) setState(() {});
@@ -789,6 +836,17 @@ class _DiscussionPageState extends State<DiscussionPage> {
   }
 
   Future<void> _openUser(String username) async {
+    if (_testMode) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => UserPage(
+            user: TestFixtures.user,
+            testData: true,
+          ),
+        ),
+      );
+      return;
+    }
     final user = await ForumService.instance.getUserByUsername(username);
     if (!mounted) return;
     if (user != null && user.id.isNotEmpty) {
@@ -845,7 +903,16 @@ class _DiscussionPageState extends State<DiscussionPage> {
     setState(() => _hasReplyDraft = false);
   }
 
+  bool _blockTestWrite() {
+    if (!_testMode) return false;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('功能测试模式不提交操作')),
+    );
+    return true;
+  }
+
   void _openReply({Post? quote, String? selectedQuote}) {
+    if (_blockTestWrite()) return;
     String? quoteContent;
     String? quoteAuthor;
     String? quotePostId;
@@ -896,6 +963,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
   }
 
   Future<void> _openEdit(Post post) async {
+    if (_blockTestWrite()) return;
     if (!_loggedIn) return _requireLogin();
     if (post.rawContent == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -922,6 +990,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
   }
 
   Future<void> _reportPost(Post post) async {
+    if (_blockTestWrite()) return;
     if (!_loggedIn) return _requireLogin();
     final result = await showDialog<Map<String, String?>>(
       context: context,
@@ -947,6 +1016,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
   }
 
   Future<void> _setSubscription(String? value) async {
+    if (_blockTestWrite()) return;
     if (!_loggedIn) return _requireLogin();
     if (_savingSubscription) return;
     setState(() => _savingSubscription = true);
@@ -1036,6 +1106,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
   }
 
   Future<void> _confirmDelete(Post post) async {
+    if (_blockTestWrite()) return;
     if (!_loggedIn) return _requireLogin();
     if (_pendingDelete.contains(post.id)) return;
     final number = post.number ?? 0;
@@ -1118,6 +1189,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
     required bool upvote,
     required bool downvote,
   }) async {
+    if (_blockTestWrite()) return;
     if (_pendingVote.contains(post.id)) return;
     if (!_loggedIn) return _requireLogin();
     setState(() => _pendingVote.add(post.id));
@@ -1137,6 +1209,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
   }
 
   Future<void> _onReact(Post post, String? reactionId) async {
+    if (_blockTestWrite()) return;
     if (_pendingReact.contains(post.id)) return;
     if (!_loggedIn) return _requireLogin();
     setState(() => _pendingReact.add(post.id));
@@ -1606,7 +1679,10 @@ class _DiscussionPageState extends State<DiscussionPage> {
                         compact: true,
                         onTap: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
-                            builder: (_) => TagDiscussionsPage(tag: t),
+                            builder: (_) => TagDiscussionsPage(
+                          tag: t,
+                          testData: _testMode,
+                        ),
                           ),
                         ),
                       ),

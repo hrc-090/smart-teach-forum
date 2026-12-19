@@ -10,6 +10,7 @@ import '../../core/theme_presets.dart';
 import '../../core/services/app_state.dart';
 import '../../core/services/forum_service.dart';
 import '../../core/services/update_checker.dart';
+import '../../core/test_fixtures.dart';
 import '../../widgets/user_avatar.dart';
 import '../auth/web_login_page.dart';
 import 'about_page.dart';
@@ -102,6 +103,8 @@ class _ProfilePageState extends State<ProfilePage> {
             if (auth.isLoggedIn) ..._buildLoggedIn(auth) else ..._buildGuest(),
             const SizedBox(height: 8),
             _buildPreferencesCard(),
+            const SizedBox(height: 8),
+            _buildTestModeCard(),
             const SizedBox(height: 8),
             _buildUpdateCard(),
             const SizedBox(height: 8),
@@ -557,6 +560,79 @@ class _ProfilePageState extends State<ProfilePage> {
       title: Text(
         title,
         style: const TextStyle(fontWeight: FontWeight.bold),
+      ),
+    );
+  }
+
+  /// 功能测试：论坛官网不可用时，用内置示例数据检查页面排版与基础交互。
+  Widget _buildTestModeCard() {
+    final settings = context.watch<SettingsState>();
+
+    void toggle(Future<void> Function(bool) save, bool value) {
+      save(value);
+      _haptic();
+    }
+
+    return Card(
+      child: Column(
+        children: [
+          _cardHeader('功能测试', Icons.science_outlined),
+          SwitchListTile(
+            secondary: const Icon(Icons.home_outlined),
+            title: const Text('测试首页'),
+            subtitle: const Text('使用内置示例讨论，不请求论坛接口'),
+            value: settings.testHome,
+            onChanged: (v) => toggle(settings.setTestHome, v),
+          ),
+          const Divider(height: 1),
+          SwitchListTile(
+            secondary: const Icon(Icons.person_outline),
+            title: const Text('测试个人主页'),
+            subtitle: const Text('使用内置示例用户与内容'),
+            value: settings.testUserProfile,
+            onChanged: (v) => toggle(settings.setTestUserProfile, v),
+          ),
+          const Divider(height: 1),
+          SwitchListTile(
+            secondary: const Icon(Icons.article_outlined),
+            title: const Text('测试帖子详情'),
+            subtitle: const Text('使用内置示例主题、楼层与回复'),
+            value: settings.testPostDetail,
+            onChanged: (v) => toggle(settings.setTestPostDetail, v),
+          ),
+          const Divider(height: 1),
+          SwitchListTile(
+            secondary: const Icon(Icons.notifications_none),
+            title: const Text('测试通知'),
+            subtitle: const Text('使用内置示例通知，不要求登录'),
+            value: settings.testNotifications,
+            onChanged: (v) => toggle(settings.setTestNotifications, v),
+          ),
+          const Divider(height: 1),
+          SwitchListTile(
+            secondary: const Icon(Icons.grid_view_outlined),
+            title: const Text('测试板块'),
+            subtitle: const Text('使用内置示例板块与板块内讨论'),
+            value: settings.testTags,
+            onChanged: (v) => toggle(settings.setTestTags, v),
+          ),
+          if (settings.testUserProfile) ...[
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.open_in_new),
+              title: const Text('打开测试个人主页'),
+              trailing: const Icon(Icons.chevron_right, size: 20),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => UserPage(
+                    user: TestFixtures.user,
+                    testData: true,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

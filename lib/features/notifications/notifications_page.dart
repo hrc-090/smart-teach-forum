@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/models.dart';
 import '../../core/services/app_state.dart';
 import '../../core/services/forum_service.dart';
+import '../../core/test_fixtures.dart';
 import '../../core/utils.dart';
 import '../../widgets/user_avatar.dart';
 import '../auth/web_login_page.dart';
@@ -28,6 +29,7 @@ class _NotificationsPageState extends State<NotificationsPage>
   bool _loadingMore = false;
   bool _hasMore = true;
   bool _wasLoggedIn = false;
+  bool _testMode = false;
 
   /// 分类筛选索引：0 全部 / 1 回复 / 2 提及 / 3 点赞 / 4 回应。
   int _filter = 0;
@@ -39,8 +41,17 @@ class _NotificationsPageState extends State<NotificationsPage>
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    _testMode = _readTestMode();
     // 首次进入自动加载（未登录时 _refresh 内部会直接返回）。
     WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
+  }
+
+  bool _readTestMode() {
+    try {
+      return context.read<SettingsState>().testNotifications;
+    } on ProviderNotFoundException {
+      return false;
+    }
   }
 
   @override
@@ -56,16 +67,27 @@ class _NotificationsPageState extends State<NotificationsPage>
   }
 
   Future<void> _refresh() async {
-    if (!context.read<AuthState>().isLoggedIn) return;
+    final testMode = _readTestMode();
+    _testMode = testMode;
+    if (!testMode && !context.read<AuthState>().isLoggedIn) return;
     setState(() => _loading = true);
     try {
-      final result = await ForumService.instance.getNotifications(offset: 0);
+      List<NotificationItem> items;
+      bool hasMore;
+      if (testMode) {
+        items = TestFixtures.notifications;
+        hasMore = false;
+      } else {
+        final result = await ForumService.instance.getNotifications(offset: 0);
+        items = result.items;
+        hasMore = result.hasMore;
+      }
       if (!mounted) return;
       setState(() {
         _items
           ..clear()
-          ..addAll(result.items);
-        _hasMore = result.hasMore;
+          ..addAll(items);
+        _hasMore = hasMore;
         _loading = false;
       });
     } catch (e, s) {
@@ -77,6 +99,10 @@ class _NotificationsPageState extends State<NotificationsPage>
 
   Future<void> _loadMore() async {
     if (_loading || _loadingMore || !_hasMore) return;
+    if (_testMode) {
+      if (mounted) setState(() => _hasMore = false);
+      return;
+    }
     setState(() => _loadingMore = true);
     try {
       final result =
@@ -95,6 +121,19 @@ class _NotificationsPageState extends State<NotificationsPage>
   }
 
   Future<void> _markAllRead() async {
+    if (_testMode) {
+      setState(() {
+        for (final n in _items) {
+          _readIds.add(n.id);
+        }
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('已全部标记为已读')),
+        );
+      }
+      return;
+    }
     try {
       await ForumService.instance.markAllNotificationsRead();
       if (!mounted) return;
@@ -113,6 +152,10 @@ class _NotificationsPageState extends State<NotificationsPage>
   /// 右滑标记单条已读（不删除该通知）。
   Future<void> _markRead(NotificationItem n) async {
     if (n.isRead || _readIds.contains(n.id)) return;
+    if (_testMode) {
+      if (mounted) setState(() => _readIds.add(n.id));
+      return;
+    }
     try {
       await ForumService.instance.markNotificationRead(n.id);
       if (!mounted) return;
@@ -132,6 +175,36 @@ class _NotificationsPageState extends State<NotificationsPage>
     // 点开即视为已读：不 await，避免网络慢时卡住跳转；
     // 失败也没关系，下次右滑或重新进页面还能补。
     _markRead(n);
+
+    if (_testMode) {
+      final testDiscussionId = n.discussionId;
+      if (testDiscussionId != null && testDiscussionId.isNotEmpty) {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => DiscussionPage(
+              discussionId: testDiscussionId,
+              initialPostNumber:
+                  (n.postNumber ?? 0) > 0 ? n.postNumber : null,
+              testData: true,
+            ),
+          ),
+        );
+        return;
+      }
+      final from = n.fromUser;
+      if (from != null && from.id.isNotEmpty) {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => UserPage(user: from, testData: true),
+          ),
+        );
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('该通知暂无可跳转的内容')),
+      );
+      return;
+    }
 
     var discussionId = n.discussionId;
     final subjectType = n.subjectType;
@@ -174,6 +247,14 @@ class _NotificationsPageState extends State<NotificationsPage>
   Widget build(BuildContext context) {
     super.build(context);
     final auth = context.watch<AuthState>();
+    final testMode = context.watch<SettingsState>().testNotifications;
+    if (testMode != _testMode) {
+      _testMode = testMode;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _refresh();
+      });
+    }
+    final canView = auth.isLoggedIn || testMode;
 
     // 登录状态从「未登录」变为「已登录」时自动刷新通知。
     if (auth.isLoggedIn != _wasLoggedIn) {
@@ -187,7 +268,7 @@ class _NotificationsPageState extends State<NotificationsPage>
       appBar: AppBar(
         title: const Text('通知'),
         actions: [
-          if (auth.isLoggedIn)
+          if (canView)
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: TextButton(
@@ -199,14 +280,14 @@ class _NotificationsPageState extends State<NotificationsPage>
               ),
             ),
         ],
-        bottom: auth.isLoggedIn
+        bottom: canView
             ? PreferredSize(
                 preferredSize: const Size.fromHeight(44),
                 child: _buildFilterBar(),
               )
             : null,
       ),
-      body: !auth.isLoggedIn ? _buildLoginPrompt() : _buildList(),
+      body: !canView ? _buildLoginPrompt() : _buildList(),
     );
   }
 

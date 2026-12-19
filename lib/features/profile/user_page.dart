@@ -9,6 +9,7 @@ import '../../core/follow_level.dart';
 import '../../core/models.dart';
 import '../../core/services/app_state.dart';
 import '../../core/services/forum_service.dart';
+import '../../core/test_fixtures.dart';
 import '../../core/user_group_cache.dart';
 import '../../core/utils.dart';
 import '../../widgets/discussion_list.dart';
@@ -19,13 +20,20 @@ import 'ignored_users_page.dart';
 
 /// 用户主页：背景图 + 信息 + 分类标签（回复/主题/徽章/投票/被提及 + Feed）。
 class UserPage extends StatefulWidget {
-  const UserPage({Key? key, required this.user, this.initialTab = 0})
-      : super(key: key);
+  const UserPage({
+    Key? key,
+    required this.user,
+    this.initialTab = 0,
+    this.testData = false,
+  }) : super(key: key);
 
   final ForumUser user;
 
   /// 初始选中的标签：0 回复 / 1 主题 / 2 徽章 / 3 投票 / 4 被提及。
   final int initialTab;
+
+  /// 功能测试模式：展示内置示例个人主页，不请求接口。
+  final bool testData;
 
   @override
   State<UserPage> createState() => _UserPageState();
@@ -35,6 +43,7 @@ class _UserPageState extends State<UserPage>
     with SingleTickerProviderStateMixin {
   late ForumUser _user;
   late TabController _tab;
+  late final bool _testMode;
 
   /// 关注级别的本地覆盖：点完立即变，不必整页重拉。
   FollowLevel? _followOverride;
@@ -43,13 +52,22 @@ class _UserPageState extends State<UserPage>
   @override
   void initState() {
     super.initState();
-    _user = widget.user;
+    var testMode = widget.testData;
+    if (!testMode) {
+      try {
+        testMode = context.read<SettingsState>().testUserProfile;
+      } on ProviderNotFoundException {
+        testMode = false;
+      }
+    }
+    _testMode = testMode;
+    _user = _testMode ? TestFixtures.user : widget.user;
     _tab = TabController(
       length: 5,
       vsync: this,
       initialIndex: widget.initialTab.clamp(0, 4),
     );
-    _loadFullUser();
+    if (!_testMode) _loadFullUser();
   }
 
   @override
@@ -141,6 +159,12 @@ class _UserPageState extends State<UserPage>
 
   /// 弹出关注级别选择（与网页端 ianm/follow-users 三档一致）。
   Future<void> _pickFollowLevel() async {
+    if (_testMode) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('功能测试模式不提交操作')),
+      );
+      return;
+    }
     final auth = context.read<AuthState>();
     if (!auth.isLoggedIn) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -217,6 +241,12 @@ class _UserPageState extends State<UserPage>
   }
 
   Future<void> _toggleIgnore(ForumUser u, bool currentlyIgnored) async {
+    if (_testMode) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('功能测试模式不提交操作')),
+      );
+      return;
+    }
     final auth = context.read<AuthState>();
     if (u.id.isEmpty) return;
 
@@ -373,6 +403,7 @@ class _UserPageState extends State<UserPage>
               builder: (context) => PostList(
                 author: username,
                 commentsOnly: true,
+                testData: _testMode,
                 overlapHandle:
                     NestedScrollView.sliverOverlapAbsorberHandleFor(context),
               ),
@@ -381,6 +412,7 @@ class _UserPageState extends State<UserPage>
               builder: (context) => DiscussionList(
                 author: username,
                 sort: '-createdAt',
+                testData: _testMode,
                 overlapHandle:
                     NestedScrollView.sliverOverlapAbsorberHandleFor(context),
               ),
@@ -388,6 +420,7 @@ class _UserPageState extends State<UserPage>
             Builder(
               builder: (context) => _BadgesTab(
                 userId: u.id,
+                testData: _testMode,
                 overlapHandle:
                     NestedScrollView.sliverOverlapAbsorberHandleFor(context),
               ),
@@ -395,6 +428,7 @@ class _UserPageState extends State<UserPage>
             Builder(
               builder: (context) => PostList(
                 votedUserId: u.id,
+                testData: _testMode,
                 overlapHandle:
                     NestedScrollView.sliverOverlapAbsorberHandleFor(context),
               ),
@@ -402,6 +436,7 @@ class _UserPageState extends State<UserPage>
             Builder(
               builder: (context) => PostList(
                 mentionedUserId: u.id,
+                testData: _testMode,
                 overlapHandle:
                     NestedScrollView.sliverOverlapAbsorberHandleFor(context),
               ),
@@ -659,10 +694,15 @@ class _UserPageState extends State<UserPage>
 
 /// 徽章标签页。
 class _BadgesTab extends StatefulWidget {
-  const _BadgesTab({required this.userId, this.overlapHandle});
+  const _BadgesTab({
+    required this.userId,
+    this.overlapHandle,
+    this.testData = false,
+  });
 
   final String userId;
   final SliverOverlapAbsorberHandle? overlapHandle;
+  final bool testData;
 
   @override
   State<_BadgesTab> createState() => _BadgesTabState();
@@ -684,7 +724,9 @@ class _BadgesTabState extends State<_BadgesTab>
 
   Future<void> _load() async {
     setState(() => _loading = true);
-    final list = await ForumService.instance.getUserBadges(widget.userId);
+    final list = widget.testData
+        ? TestFixtures.badges
+        : await ForumService.instance.getUserBadges(widget.userId);
     if (!mounted) return;
     setState(() {
       _badges = list;

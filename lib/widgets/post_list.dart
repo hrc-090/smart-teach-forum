@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/models.dart';
 import '../core/services/forum_service.dart';
+import '../core/test_fixtures.dart';
 import '../core/utils.dart';
 import '../features/discussion/discussion_page.dart';
 import 'user_avatar.dart';
@@ -16,6 +17,7 @@ class PostList extends StatefulWidget {
     this.votedUserId,
     this.commentsOnly = false,
     this.overlapHandle,
+    this.testData = false,
   }) : super(key: key);
 
   /// 按作者用户名筛选。
@@ -33,6 +35,9 @@ class PostList extends StatefulWidget {
   /// 位于 NestedScrollView 中时传入，用于注入折叠头部的重叠量，
   /// 避免列表内容被 SliverAppBar/TabBar 遮挡。
   final SliverOverlapAbsorberHandle? overlapHandle;
+
+  /// 功能测试模式：使用内置示例数据，不请求接口。
+  final bool testData;
 
   @override
   State<PostList> createState() => _PostListState();
@@ -61,7 +66,8 @@ class _PostListState extends State<PostList>
     if (oldWidget.author != widget.author ||
         oldWidget.mentionedUserId != widget.mentionedUserId ||
         oldWidget.votedUserId != widget.votedUserId ||
-        oldWidget.commentsOnly != widget.commentsOnly) {
+        oldWidget.commentsOnly != widget.commentsOnly ||
+        oldWidget.testData != widget.testData) {
       _refresh();
     }
   }
@@ -79,19 +85,33 @@ class _PostListState extends State<PostList>
       _error = null;
     });
     try {
-      final result = await ForumService.instance.getUserPosts(
-        author: widget.author,
-        mentionedUserId: widget.mentionedUserId,
-        votedUserId: widget.votedUserId,
-        commentsOnly: widget.commentsOnly,
-        offset: 0,
-      );
+      List<Post> items;
+      bool hasMore;
+      if (widget.testData) {
+        items = TestFixtures.userPosts(
+          author: widget.author,
+          commentsOnly: widget.commentsOnly,
+          mentionedUserId: widget.mentionedUserId,
+          votedUserId: widget.votedUserId,
+        );
+        hasMore = false;
+      } else {
+        final result = await ForumService.instance.getUserPosts(
+          author: widget.author,
+          mentionedUserId: widget.mentionedUserId,
+          votedUserId: widget.votedUserId,
+          commentsOnly: widget.commentsOnly,
+          offset: 0,
+        );
+        items = result.items;
+        hasMore = result.hasMore;
+      }
       if (!mounted) return;
       setState(() {
         _items
           ..clear()
-          ..addAll(result.items);
-        _hasMore = result.hasMore;
+          ..addAll(items);
+        _hasMore = hasMore;
         _loading = false;
       });
     } catch (e) {
@@ -105,6 +125,10 @@ class _PostListState extends State<PostList>
 
   Future<void> _loadMore() async {
     if (_loading || _loadingMore || !_hasMore) return;
+    if (widget.testData) {
+      if (mounted) setState(() => _hasMore = false);
+      return;
+    }
     setState(() => _loadingMore = true);
     try {
       final result = await ForumService.instance.getUserPosts(
@@ -136,6 +160,7 @@ class _PostListState extends State<PostList>
           discussionId: d.id,
           initialTitle: d.title,
           initialPostNumber: post.number,
+          testData: widget.testData,
         ),
       ),
     );

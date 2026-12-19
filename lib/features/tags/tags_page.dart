@@ -8,6 +8,7 @@ import '../../core/services/app_state.dart';
 import '../../core/services/forum_service.dart';
 import '../../core/tag_icons.dart';
 import '../../core/tag_subscription.dart';
+import '../../core/test_fixtures.dart';
 import '../../core/utils.dart';
 import 'tag_discussions_page.dart';
 import 'tag_subscription_sheet.dart';
@@ -25,17 +26,30 @@ class TagsPage extends StatefulWidget {
 class _TagsPageState extends State<TagsPage> {
   List<Tag>? _tags;
   String? _error;
+  bool _testMode = false;
 
   @override
   void initState() {
     super.initState();
+    _testMode = _readTestMode();
     _load();
+  }
+
+  bool _readTestMode() {
+    try {
+      return context.read<SettingsState>().testTags;
+    } on ProviderNotFoundException {
+      return false;
+    }
   }
 
   /// 拉取板块列表。已有数据时保留旧内容，避免刷新把滚动位置顶回顶部。
   Future<void> _load() async {
+    _testMode = _readTestMode();
     try {
-      final tags = await ForumService.instance.getTags();
+      final tags = _testMode
+          ? TestFixtures.tags
+          : await ForumService.instance.getTags();
       if (!mounted) return;
       setState(() {
         _tags = tags;
@@ -57,12 +71,20 @@ class _TagsPageState extends State<TagsPage> {
       return;
     }
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => TagDiscussionsPage(tag: tag)),
+      MaterialPageRoute(
+        builder: (_) => TagDiscussionsPage(tag: tag, testData: _testMode),
+      ),
     );
   }
 
   /// 打开某个板块的关注设置；选「隐藏」后该板块会进入我的屏蔽列表。
   Future<void> _openSubscription(Tag tag) async {
+    if (_testMode) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('功能测试模式不提交操作')),
+      );
+      return;
+    }
     if (!context.read<AuthState>().isLoggedIn) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('登录后才能设置板块关注')),
@@ -98,6 +120,13 @@ class _TagsPageState extends State<TagsPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final testMode = context.watch<SettingsState>().testTags;
+    if (testMode != _testMode) {
+      _testMode = testMode;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _load();
+      });
+    }
     final tags = _tags;
 
     return Scaffold(

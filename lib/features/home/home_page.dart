@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/models.dart';
 import '../../core/draft_store.dart';
 import '../../core/services/app_state.dart';
+import '../../core/test_fixtures.dart';
 import '../../widgets/checkin_banner.dart';
 import '../../widgets/discussion_list.dart';
 import '../../widgets/draft_morph_fab.dart';
@@ -99,8 +100,9 @@ class _HomePageState extends State<HomePage>
     // 头部里的固定标题栏滚动量为 0，紧跟其后的 sliver 会被布局到 0 位置，
     // 横幅就压到标题栏上了（v1.8.1 的位置异常）。放进列表后它既能跟着内容
     // 上滑，也只会被标题栏盖住。
-    final banner =
-        settings.showCheckinBanner ? const CheckinBanner() : null;
+    final banner = settings.showCheckinBanner && !settings.testHome
+        ? const CheckinBanner()
+        : null;
     return Scaffold(
       // 标题栏与三个 Tab 固定在顶部：往下翻时只有列表（含顶部横幅）向上
       // 滚走，不再是整段头部折叠。NestedScrollView 让三个 Tab 共用同一段
@@ -154,18 +156,21 @@ class _HomePageState extends State<HomePage>
                   showTags: settings.showDiscussionTags,
                   overlapHandle: handle,
                   header: banner,
+                  testData: settings.testHome,
                 )),
             _tab((handle) => DiscussionList(
                   sort: '-commentCount',
                   showTags: settings.showDiscussionTags,
                   overlapHandle: handle,
                   header: banner,
+                  testData: settings.testHome,
                 )),
             _tab((handle) => DiscussionList(
                   sort: '-lastPostedAt',
                   showTags: settings.showDiscussionTags,
                   overlapHandle: handle,
                   header: banner,
+                  testData: settings.testHome,
                 )),
           ],
         ),
@@ -203,6 +208,7 @@ class _TopAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthState>();
+    final testProfile = context.watch<SettingsState>().testUserProfile;
     final scheme = Theme.of(context).colorScheme;
     final loggedIn = auth.isLoggedIn;
     final user = loggedIn
@@ -220,6 +226,17 @@ class _TopAvatar extends StatelessWidget {
       child: InkWell(
         customBorder: const CircleBorder(),
         onTap: () {
+          if (testProfile) {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => UserPage(
+                  user: TestFixtures.user,
+                  testData: true,
+                ),
+              ),
+            );
+            return;
+          }
           if (!loggedIn) {
             Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const WebLoginPage()),
