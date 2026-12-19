@@ -142,4 +142,44 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   });
+
+  testWidgets('关闭记录阅读楼层后，不恢复上次进度也不写入新进度', (tester) async {
+    final key = '${AppConfig.kReadProgressPrefix}${TestFixtures.discussionId}';
+    SharedPreferences.setMockInitialValues({
+      key: 5,
+      AppConfig.kRememberReadFloor: false,
+    });
+
+    await _pump(tester);
+
+    expect(tester.widgetList<PostTile>(find.byType(PostTile))
+        .any((t) => t.isHighlighted), isFalse);
+
+    final scrollable = tester.state<ScrollableState>(
+      find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    final position = scrollable.position;
+    for (var i = 0; i < 10; i++) {
+      position.jumpTo(
+        (position.pixels + 300).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 160));
+    }
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt(key), 5, reason: '关掉开关后不应再改写本地进度');
+    expect(_requests, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 }

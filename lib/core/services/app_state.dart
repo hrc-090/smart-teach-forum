@@ -197,6 +197,7 @@ class SettingsState extends ChangeNotifier {
   CardTagPosition _cardTagPosition = CardTagPosition.bottomRight;
   bool _showCardExcerpt = true;
   bool _showCheckinBanner = true;
+  bool _rememberReadFloor = true;
   bool _testHome = false;
   bool _testUserProfile = false;
   bool _testPostDetail = false;
@@ -222,6 +223,7 @@ class SettingsState extends ChangeNotifier {
   CardTagPosition get cardTagPosition => _cardTagPosition;
   bool get showCardExcerpt => _showCardExcerpt;
   bool get showCheckinBanner => _showCheckinBanner;
+  bool get rememberReadFloor => _rememberReadFloor;
   bool get testHome => _testHome;
   bool get testUserProfile => _testUserProfile;
   bool get testPostDetail => _testPostDetail;
@@ -263,6 +265,8 @@ class SettingsState extends ChangeNotifier {
     _showCardExcerpt = prefs.getBool(AppConfig.kShowCardExcerpt) ?? true;
     _showCheckinBanner =
         prefs.getBool(AppConfig.kShowCheckinBanner) ?? true;
+    _rememberReadFloor =
+        prefs.getBool(AppConfig.kRememberReadFloor) ?? true;
     _testHome = prefs.getBool(AppConfig.kTestHome) ?? false;
     _testUserProfile =
         prefs.getBool(AppConfig.kTestUserProfile) ?? false;
@@ -364,6 +368,13 @@ class SettingsState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(AppConfig.kShowCheckinBanner, value);
+  }
+
+  Future<void> setRememberReadFloor(bool value) async {
+    _rememberReadFloor = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConfig.kRememberReadFloor, value);
   }
 
   Future<void> setTestHome(bool value) async {

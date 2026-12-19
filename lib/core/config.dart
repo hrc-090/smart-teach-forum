@@ -51,6 +51,8 @@ class AppConfig {
   static const String kShowCardExcerpt = 'show_card_excerpt';
   static const String kToolbarLabels = 'toolbar_labels';
   static const String kShowCheckinBanner = 'show_checkin_banner';
+  /// 是否记录并恢复阅读楼层。
+  static const String kRememberReadFloor = 'remember_read_floor';
   static const String kTestHome = 'test_mode_home';
   static const String kTestUserProfile = 'test_mode_user_profile';
   static const String kTestPostDetail = 'test_mode_post_detail';

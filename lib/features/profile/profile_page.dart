@@ -545,6 +545,17 @@ class _ProfilePageState extends State<ProfilePage> {
               haptic();
             },
           ),
+          const Divider(height: 1),
+          SwitchListTile(
+            secondary: const Icon(Icons.bookmark_outline),
+            title: const Text('记录阅读楼层'),
+            subtitle: const Text('重新打开帖子时回到上次读到的楼层'),
+            value: settings.rememberReadFloor,
+            onChanged: (v) {
+              settings.setRememberReadFloor(v);
+              haptic();
+            },
+          ),
         ],
       ),
     );
