@@ -345,17 +345,37 @@ class _DiscussionPageState extends State<DiscussionPage> {
     if (!mounted) return;
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_scroll.hasClients) return;
-    final pos = _scroll.position;
+    final total = _totalFloors;
+    // 锚点落在当前已加载段末尾时不要贴顶：否则最后一楼会跑到屏幕最上方，
+    // 下方只剩余留白。阅读进度恢复到末尾正是这种情况。
     final bool atTail = !showHeader &&
-        _maxNumber > 0 &&
+        total > 0 &&
         _anchor >= _maxNumber &&
         !_hasMoreAfter;
+
+    final pos = _scroll.position;
     final double want;
     if (showHeader) {
       want = pos.minScrollExtent;
     } else if (atTail) {
       // 贴底：最后一楼完整落在视口里，下面那条留白正好被吃掉。
-      want = pos.maxScrollExtent;
+      //
+      // 不能直接拿 maxScrollExtent 当贴底目标：内容不满一屏时它为 0，
+      // 此处的 0 只代表「锚点层贴住视口顶边」，照它跳会把最后一层顶到
+      // 页面最上方。这里按锚点层实际高度和底部留白算出正向内容高度，
+      // 让 offset = 正向高度 - 视口高度；如果前文不够长、clamp 到
+      // minScrollExtent，就从本段内容起点顺排，空白留在末尾。
+      final anchorBox = _keys[_anchor]?.currentContext?.findRenderObject();
+      if (anchorBox is RenderBox && anchorBox.attached && anchorBox.hasSize) {
+        final forwardExtent = anchorBox.size.height +
+            72 +
+            MediaQuery.of(context).padding.bottom;
+        want = forwardExtent - pos.viewportDimension;
+      } else {
+        want = pos.maxScrollExtent > 0
+            ? pos.maxScrollExtent
+            : pos.minScrollExtent;
+      }
     } else {
       want = 0.0;
     }

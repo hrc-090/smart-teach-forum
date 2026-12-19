@@ -15,8 +15,11 @@ import 'package:smart_teach_client/features/discussion/discussion_page.dart';
 
 final List<Uri> _requests = [];
 
-Future<void> _pump(WidgetTester tester) async {
-  tester.binding.window.physicalSizeTestValue = const Size(390, 844);
+Future<void> _pump(
+  WidgetTester tester, {
+  Size size = const Size(390, 844),
+}) async {
+  tester.binding.window.physicalSizeTestValue = size;
   tester.binding.window.devicePixelRatioTestValue = 1.0;
   addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
   addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
@@ -60,6 +63,28 @@ void main() {
 
   tearDown(() {
     ApiClient.instance.httpClient = http.Client();
+  });
+
+  testWidgets('阅读记忆落在末尾且内容不满一屏时，不把最后一层顶到最上方',
+      (tester) async {
+    final key = '${AppConfig.kReadProgressPrefix}${TestFixtures.discussionId}';
+    SharedPreferences.setMockInitialValues({key: 7});
+
+    await _pump(tester, size: const Size(390, 5000));
+
+    final highlighted = tester
+        .widgetList<PostTile>(find.byType(PostTile))
+        .firstWhere((t) => t.isHighlighted);
+    final rect = tester.getRect(find.byWidget(highlighted));
+
+    expect(_requests, isEmpty);
+    expect(highlighted.post.number, 8);
+    expect(rect.top, greaterThan(400),
+        reason: '进度恢复到末尾且内容不足一屏时，最后一层应顺排在下方而不是贴顶');
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
   });
 
   testWidgets('测试帖子详情会记住阅读楼层，重新进入从上次进度继续', (tester) async {
