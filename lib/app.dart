@@ -1,4 +1,5 @@
 import 'package:dynamic_color/dynamic_color.dart';
+import 'package:flex_seed_scheme/flex_seed_scheme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -49,16 +50,10 @@ class SmartTeachApp extends StatelessWidget {
     if (settings.dynamicColor && dynamicScheme != null) {
       scheme = dynamicScheme;
     } else {
-      scheme = ColorScheme.fromSeed(
-        seedColor: preset.primary,
+      scheme = SeedColorScheme.fromSeeds(
         brightness: brightness,
-      ).copyWith(
-        primary: preset.primary,
-        onPrimary: _onColor(preset.primary),
-        secondary: preset.secondary,
-        onSecondary: _onColor(preset.secondary),
-        tertiary: preset.tertiary,
-        onTertiary: _onColor(preset.tertiary),
+        primaryKey: preset.primary,
+        variant: settings.themeVariant,
       );
     }
 
@@ -136,13 +131,6 @@ class SmartTeachApp extends StatelessWidget {
       // 字体恢复原版：直接用 Material 默认字族与字号，不再叠加衬线/字距。
       textTheme: baseText,
     );
-  }
-
-  /// 根据颜色亮度返回对比度足够的文字色（深色配白字，浅色配黑字）。
-  Color _onColor(Color color) {
-    return ThemeData.estimateBrightnessForColor(color) == Brightness.dark
-        ? Colors.white
-        : Colors.black;
   }
 
   PageTransitionsTheme _transitions(PageTransitionType type) {

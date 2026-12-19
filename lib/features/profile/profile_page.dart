@@ -18,6 +18,7 @@ import 'account_security_page.dart';
 import 'edit_profile_page.dart';
 import 'ignored_users_page.dart';
 import 'logs_page.dart';
+import 'theme_select_page.dart';
 import 'user_page.dart';
 import '../../core/logger.dart';
 
@@ -370,67 +371,25 @@ class _ProfilePageState extends State<ProfilePage> {
   /// 摊开更麻烦。卡片外观保持原样：圆角 12、无描边、分隔线分隔。
   Widget _buildPreferencesCard() {
     final settings = context.watch<SettingsState>();
-    final scheme = Theme.of(context).colorScheme;
     void haptic() => Haptics.play(
         enabled: settings.hapticsEnabled, level: settings.hapticsLevel);
-
-    final presets = <Widget>[
-      for (var i = 0; i < kThemePresets.length; i++)
-        _PresetSwatch(
-          settings: settings,
-          scheme: scheme,
-          index: i,
-        ),
-    ];
 
     return Card(
       child: Column(
         children: [
           _cardHeader('外观', Icons.palette_outlined),
-
           ListTile(
-            leading: const Icon(Icons.brightness_6_outlined),
-            title: const Text('深色模式'),
-            trailing: DropdownButton<ThemeMode>(
-              value: settings.themeMode,
-              isDense: true,
-              underline: const SizedBox.shrink(),
-              onChanged: (m) {
-                if (m != null) settings.setThemeMode(m);
-              },
-              items: const [
-                DropdownMenuItem(value: ThemeMode.system, child: Text('跟随系统')),
-                DropdownMenuItem(value: ThemeMode.light, child: Text('浅色')),
-                DropdownMenuItem(value: ThemeMode.dark, child: Text('深色')),
-              ],
+            leading: const Icon(Icons.palette_outlined),
+            title: const Text('选择应用主题'),
+            subtitle: Text(
+              '${_themeModeLabel(settings.themeMode)} · '
+              '${settings.themeVariant.variantName}',
+            ),
+            trailing: const Icon(Icons.chevron_right, size: 20),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const ThemeSelectPage()),
             ),
           ),
-          const Divider(height: 1),
-          SwitchListTile(
-            secondary: const Icon(Icons.auto_awesome),
-            title: const Text('动态取色'),
-            value: settings.dynamicColor,
-            onChanged: (v) {
-              settings.setDynamicColor(v);
-              haptic();
-            },
-          ),
-          // 配色预设：只在不用动态取色时才有意义，跟着开关一起收起。
-          if (!settings.dynamicColor) ...[
-            const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('配色预设',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 12),
-                  Wrap(spacing: 14, runSpacing: 14, children: presets),
-                ],
-              ),
-            ),
-          ],
           const Divider(height: 1),
           ListTile(
             leading: const Icon(Icons.animation),
@@ -705,66 +664,15 @@ class _ProfilePageState extends State<ProfilePage> {
       level: settings.hapticsLevel,
     );
   }
-}
 
-/// 主题预设色块。从外观二级页搬来，随设置项一起平铺。
-class _PresetSwatch extends StatelessWidget {
-  const _PresetSwatch({
-    Key? key,
-    required this.settings,
-    required this.scheme,
-    required this.index,
-  }) : super(key: key);
-
-  final SettingsState settings;
-  final ColorScheme scheme;
-  final int index;
-
-  @override
-  Widget build(BuildContext context) {
-    final preset = kThemePresets[index];
-    final selected = settings.themePresetIndex == index;
-    return GestureDetector(
-      onTap: () {
-        settings.setThemePreset(index);
-        Haptics.play(
-            enabled: settings.hapticsEnabled, level: settings.hapticsLevel);
-      },
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: preset.primary,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: selected ? scheme.primary : Colors.transparent,
-                width: 2.5,
-              ),
-            ),
-            child: selected
-                ? const Icon(Icons.check, color: Colors.white, size: 20)
-                : null,
-          ),
-          const SizedBox(height: 6),
-          SizedBox(
-            width: 56,
-            child: Text(
-              preset.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 11,
-                color: selected ? scheme.primary : scheme.onSurfaceVariant,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+  String _themeModeLabel(ThemeMode mode) {
+    switch (mode) {
+      case ThemeMode.system:
+        return '跟随系统';
+      case ThemeMode.light:
+        return '浅色';
+      case ThemeMode.dark:
+        return '深色';
+    }
   }
 }

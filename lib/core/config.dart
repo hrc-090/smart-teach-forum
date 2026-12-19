@@ -39,7 +39,12 @@ class AppConfig {
   static const String kCsrfToken = 'auth_csrf_token';
   static const String kThemeMode = 'theme_mode';
   static const String kAccentColor = 'accent_color';
+  /// 旧版配色预设下标，仅在首次读取时用于迁移到新的种子色下标。
   static const String kThemePreset = 'theme_preset';
+  /// 主题种子色下标（kThemePresets 中的位置）。
+  static const String kThemeSeed = 'theme_seed';
+  /// 调色板风格（FlexSchemeVariant.name）。
+  static const String kThemeVariant = 'theme_variant';
   static const String kDynamicColor = 'dynamic_color';
   static const String kPageTransition = 'page_transition';
   static const String kHaptics = 'haptics_enabled';

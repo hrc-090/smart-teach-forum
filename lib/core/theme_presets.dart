@@ -1,64 +1,48 @@
 import 'package:flutter/material.dart';
 
-/// 应用主题预设。
+/// 主题种子色。
 ///
-/// 每种预设包含三种颜色：主色（primary）、副色（secondary）、点缀色（tertiary），
-/// 三者共同构成一套完整的 Material 3 色彩方案。
+/// 完整 ColorScheme 由 `SeedColorScheme.fromSeeds` 按种子色和调色板风格
+/// （`FlexSchemeVariant`）生成，这里只保存名称与种子色本身。
 class ThemePreset {
   const ThemePreset({
     required this.name,
-    required this.primary,
-    required this.secondary,
-    required this.tertiary,
+    required this.color,
   });
 
   final String name;
-  final Color primary;
-  final Color secondary;
-  final Color tertiary;
+  final Color color;
 
-  int get primaryValue => primary.value;
+  Color get primary => color;
 }
 
-/// 内置主题预设（至少 5 种）。
+/// 内置主题种子色，顺序、名称与「选择应用主题」页的圆盘网格一一对应。
 const List<ThemePreset> kThemePresets = [
-  ThemePreset(
-    name: '智教绿',
-    primary: Color(0xFF26A03D),
-    secondary: Color(0xFF1068AF),
-    tertiary: Color(0xFFFB8C00),
-  ),
-  ThemePreset(
-    name: '海洋蓝',
-    primary: Color(0xFF1068AF),
-    secondary: Color(0xFF26A03D),
-    tertiary: Color(0xFF00ACC1),
-  ),
-  ThemePreset(
-    name: '热情红',
-    primary: Color(0xFFE53935),
-    secondary: Color(0xFFFB8C00),
-    tertiary: Color(0xFF8E24AA),
-  ),
-  ThemePreset(
-    name: '优雅紫',
-    primary: Color(0xFF8E24AA),
-    secondary: Color(0xFFE53935),
-    tertiary: Color(0xFF26A03D),
-  ),
-  ThemePreset(
-    name: '活力橙',
-    primary: Color(0xFFFB8C00),
-    secondary: Color(0xFFE53935),
-    tertiary: Color(0xFF1068AF),
-  ),
-  ThemePreset(
-    name: '静谧青',
-    primary: Color(0xFF00ACC1),
-    secondary: Color(0xFF1068AF),
-    tertiary: Color(0xFF26A03D),
-  ),
+  ThemePreset(name: '默认绿', color: Color(0xFF26A03D)),
+  ThemePreset(name: '粉红色', color: Color(0xFFFF7299)),
+  ThemePreset(name: '红色', color: Color(0xFFF44336)),
+  ThemePreset(name: '橙色', color: Color(0xFFFF9800)),
+  ThemePreset(name: '琥珀色', color: Color(0xFFFFC107)),
+  ThemePreset(name: '黄色', color: Color(0xFFFFEB3B)),
+  ThemePreset(name: '酸橙色', color: Color(0xFFCDDC39)),
+  ThemePreset(name: '浅绿色', color: Color(0xFF8BC34A)),
+  ThemePreset(name: '绿色', color: Color(0xFF4CAF50)),
+  ThemePreset(name: '青色', color: Color(0xFF009688)),
+  ThemePreset(name: '蓝绿色', color: Color(0xFF00BCD4)),
+  ThemePreset(name: '浅蓝色', color: Color(0xFF03A9F4)),
+  ThemePreset(name: '蓝色', color: Color(0xFF2196F3)),
+  ThemePreset(name: '靛蓝色', color: Color(0xFF3F51B5)),
+  ThemePreset(name: '紫色', color: Color(0xFF9C27B0)),
+  ThemePreset(name: '深紫色', color: Color(0xFF673AB7)),
+  ThemePreset(name: '蓝灰色', color: Color(0xFF607D8B)),
+  ThemePreset(name: '棕色', color: Color(0xFF795548)),
+  ThemePreset(name: '灰色', color: Color(0xFF9E9E9E)),
 ];
+
+/// 旧版主题预设下标 → 新版种子色下标。
+///
+/// 旧顺序：智教绿、海洋蓝、热情红、优雅紫、活力橙、静谧青。
+const List<int> kLegacyThemePresetToSeed = [0, 12, 2, 14, 3, 9];
 
 /// 页面过渡动画类型。
 enum PageTransitionType {
