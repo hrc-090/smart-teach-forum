@@ -7,37 +7,22 @@ import 'package:smart_teach_client/widgets/html_content.dart';
 void main() {
   final guide = File('test/fixtures/guide_post.html').readAsStringSync();
   final sections = guide.split(RegExp(r'\n<hr>\n'));
-  for (var i = 0; i < sections.length; i++) {
-    final part = sections[i];
-    testWidgets('probe $i', (tester) async {
+  String join(int from, int to) => sections.sublist(from, to).join('\n<hr>\n');
+  for (var n = 1; n <= sections.length; n++) {
+    final part = join(0, n);
+    testWidgets('prefix $n', (tester) async {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(child: HtmlContent(html: part)),
         ),
       ));
-      await tester.pump(const Duration(milliseconds: 50));
       final e = tester.takeException();
+      // ignore: avoid_print
+      print('PROBE_PREFIX n=$n len=${part.length} ${e == null ? "OK" : "FAIL"}');
       if (e != null) {
         // ignore: avoid_print
-        print('PROBE_FAIL $i len=${part.length} head=${part.substring(0, part.length < 160 ? part.length : 160).replaceAll('\n', ' ')}');
-      } else {
-        // ignore: avoid_print
-        print('PROBE_OK $i len=${part.length}');
+        print('PROBE_LAST_SECTION_START $n ${sections[n - 1].substring(0, sections[n - 1].length < 200 ? sections[n - 1].length : 200).replaceAll('\n', ' ')}');
       }
     });
   }
-
-  testWidgets('probe full', (tester) async {
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: SingleChildScrollView(child: HtmlContent(html: guide)),
-      ),
-    ));
-    for (var k = 0; k < 6; k++) {
-      final e = tester.takeException();
-      // ignore: avoid_print
-      print('PROBE_FULL step=$k err=${e == null ? "none" : e.toString().split("\n").first}');
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-  });
 }
