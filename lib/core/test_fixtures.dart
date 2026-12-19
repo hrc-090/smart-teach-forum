@@ -429,7 +429,17 @@ class TestFixtures {
   <li>富文本正文与引用样式</li>
   <li>多条回复与楼层操作栏</li>
 </ul>
-<blockquote><p>提示：功能测试模式下不会提交任何操作。</p></blockquote>
+<blockquote><div><cite>示例作者 发表于 2026-12-19</cite><p><strong>BBCode 引用：</strong>这是一段 [quote] 示例，包含 <em>斜体</em>、<u>下划线</u> 与 <del>删除线</del>。</p></div></blockquote>
+<p>BBCode 常用语法：<strong>[b] 粗体</strong>、<em>[i] 斜体</em>、<u>[u] 下划线</u>、<del>[s] 删除线</del>、<code>[code] 行内代码</code> 与 <a href="https://example.com" rel="ugc noopener" target="_blank">[url] 链接</a>。</p>
+<ul><li>[list] 无序列表第一项</li><li>无序列表第二项</li></ul>
+<ol><li>[list=1] 有序列表第一项</li><li>有序列表第二项</li></ol>
+<div id="aaalertbody"><div class="bbalert-box bbsuccess" style="color:green;background-color:white;border-color:green"><span>【CSUCCESS 警告框】BBCode 提示: </span>这是 [CSUCCESS] 语法渲染出的成功提示。</div></div>
+<details class="spoiler"><summary>BBCode 黑幕 / 折叠块</summary><p>这是 [details] 或黑幕语法渲染出的折叠内容，默认收起，点击标题展开。</p></details>
+<p>行内黑幕：<span class="spoiler">这是 [spoiler] 行内黑幕文本</span>，点击后可见。</p>
+<p>哔哩哔哩视频嵌入：<br>
+<span data-s9e-mediaembed="bilibili" style="display:inline-block;width:100%;max-width:640px"><span style="display:block;overflow:hidden;position:relative;padding-bottom:56.25%"><iframe allowfullscreen="" loading="lazy" scrolling="no" src="//player.bilibili.com/player.html?aid=&amp;bvid=BV1xx411c7mD&amp;page=&amp;autoPlay=0" style="border:0;height:100%;left:0;position:absolute;width:100%"></iframe></span></span></p>
+<p>网易云音乐嵌入：<br>
+<span data-s9e-mediaembed="music163" style="display:inline-block;width:100%;max-width:640px"><span style="display:block;overflow:hidden;position:relative"><iframe allowfullscreen="" loading="lazy" scrolling="no" src="//music.163.com/outchain/player?type=2&amp;id=2134556742&amp;auto=0&amp;height=66" style="border:0;width:100%"></iframe></span></span></p>
 <h3>代码块</h3>
 <pre><code>final mode = 'offline-test';</code></pre>
 <p>普通段落包含 <strong>加粗</strong>、<em>斜体</em> 与 <a href="https://example.com">示例链接</a>。</p>

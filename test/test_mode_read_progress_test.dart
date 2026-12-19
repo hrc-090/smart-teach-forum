@@ -1,0 +1,104 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:smart_teach_client/core/api_client.dart';
+import 'package:smart_teach_client/core/config.dart';
+import 'package:smart_teach_client/core/models.dart';
+import 'package:smart_teach_client/core/services/app_state.dart';
+import 'package:smart_teach_client/core/test_fixtures.dart';
+import 'package:smart_teach_client/features/discussion/discussion_page.dart';
+
+final List<Uri> _requests = [];
+
+Future<void> _pump(WidgetTester tester) async {
+  tester.binding.window.physicalSizeTestValue = const Size(390, 844);
+  tester.binding.window.devicePixelRatioTestValue = 1.0;
+  addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+  addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+  final auth = AuthState();
+  final settings = SettingsState();
+  await Future.wait([auth.load(), settings.load()]);
+
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AuthState>.value(value: auth),
+        ChangeNotifierProvider<SettingsState>.value(value: settings),
+      ],
+      child: const MaterialApp(
+        home: DiscussionPage(
+          discussionId: TestFixtures.discussionId,
+          testData: true,
+        ),
+      ),
+    ),
+  );
+  for (var i = 0; i < 16; i++) {
+    await tester.pump(const Duration(milliseconds: 120));
+  }
+}
+
+void main() {
+  setUp(() {
+    _requests.clear();
+    SharedPreferences.setMockInitialValues({});
+    ApiClient.instance.httpClient = MockClient((request) async {
+      _requests.add(request.url);
+      return http.Response.bytes(
+        utf8.encode('{"data":[],"included":[]}'),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    });
+  });
+
+  tearDown(() {
+    ApiClient.instance.httpClient = http.Client();
+  });
+
+  testWidgets('测试帖子详情会记住阅读楼层，重新进入从上次进度继续', (tester) async {
+    await _pump(tester);
+
+    expect(_requests, isEmpty);
+    expect(tester.widgetList<PostTile>(find.byType(PostTile))
+        .any((t) => t.isHighlighted), isFalse);
+
+    for (var i = 0; i < 18; i++) {
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
+      await tester.pump(const Duration(milliseconds: 160));
+    }
+    await tester.pump(const Duration(seconds: 2));
+
+    final prefs = await SharedPreferences.getInstance();
+    final key = '${AppConfig.kReadProgressPrefix}${TestFixtures.discussionId}';
+    final saved = prefs.getInt(key);
+    expect(saved, TestFixtures.discussion.lastPostNumber,
+        reason: '滚到底后应把最后一层记为已读');
+    expect(_requests, isEmpty);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    expect(prefs.getInt(key), saved);
+
+    await _pump(tester);
+
+    final highlighted = tester
+        .widgetList<PostTile>(find.byType(PostTile))
+        .where((t) => t.isHighlighted)
+        .toList();
+    expect(highlighted, hasLength(1));
+    expect(highlighted.single.post.number, saved);
+    expect(find.textContaining('第 8 楼'), findsOneWidget);
+    expect(_requests, isEmpty, reason: '测试阅读进度只存本地，不请求接口');
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+}

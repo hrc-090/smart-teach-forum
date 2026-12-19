@@ -255,7 +255,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
       final server = discussion.lastReadPostNumber;
       _serverReadFloor = server;
       _subscription = discussion.subscription;
-      final local = _testMode ? 0 : (prefs.getInt(_progressKey) ?? 0);
+      final local = prefs.getInt(_progressKey) ?? 0;
       // 服务端是权威值；本地值可能更新（刚读完但同步请求失败），取较大者。
       final saved = local > server ? local : server;
       _maxReadFloor = saved;

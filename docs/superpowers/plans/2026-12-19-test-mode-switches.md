@@ -154,3 +154,11 @@ Expected: 默认值、写入、重载均通过。
 - `TagsPage` 读取 `testTags`：使用 `TestFixtures.tags`，点击主/子板进入 `TagDiscussionsPage(testData: true)`，讨论列表使用示例数据。
 - `TagDiscussionsPage` 增加 `testData` 并在测试模式禁用关注设置网络写操作。
 - 在 `test_mode_widget_test.dart` 覆盖通知筛选、通知跳转、板块列表与子版讨论列表。
+
+
+### Task 7: 阅读进度记忆与测试帖富内容
+
+- `DiscussionPage` 测试模式不再忽略本地 `read_progress_{discussionId}`：滚动时照常写入 `SharedPreferences`，重新进入按 `saved + 1` 落位，`_syncServerProgress` 仍跳过测试模式。
+- `TestFixtures` 主帖补充 BBCode 渲染结果（粗细斜体下划线删除线、引用、列表、警告框、折叠块、行内黑幕、代码块）以及 s9e 形态的哔哩哔哩视频和网易云音乐 iframe 嵌入。
+- 新增 `test/test_mode_post_content_test.dart` 验证嵌入解析为 bilibili/netease 占位块、BBCode 块切分与页面渲染。
+- 新增 `test/test_mode_read_progress_test.dart` 验证测试详情滚到底后保存本地进度、退出重进定位到上次楼层、全程 0 网络请求。
