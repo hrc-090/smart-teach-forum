@@ -14,7 +14,11 @@ void main() {
     ));
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('•'), findsNWidgets(2));
+    final rendered = tester
+        .widgetList<RichText>(find.byType(RichText))
+        .map((r) => r.text.toPlainText())
+        .join('\n');
+    expect('•'.allMatches(rendered).length, 2);
     expect(find.text('svenstaro/genact'), findsOneWidget);
     expect(find.textContaining('开发者：Sven-Hendrik Haase'), findsOneWidget);
     expect(tester.takeException(), isNull);

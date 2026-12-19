@@ -13,6 +13,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart' as wva;
 
 import '../core/image_saver.dart';
+import '../core/logger.dart';
 import '../core/services/forum_service.dart';
 import '../core/services/github_repo_service.dart';
 import '../core/services/link_preview_service.dart';
@@ -2067,6 +2068,7 @@ const String _desktopUserAgent =
 
 class _InlineEmbedPlayerState extends State<_InlineEmbedPlayer> {
   WebViewController? _controller;
+  bool _webViewUnavailable = false;
 
   bool get _isBili => widget.platform == 'bilibili';
   bool get _isMusic => widget.platform == 'netease';
@@ -2152,13 +2154,36 @@ class _InlineEmbedPlayerState extends State<_InlineEmbedPlayer> {
   /// 所有配置（JS、UA、媒体播放策略）都挪到 controller 上，
   /// 不再作为 WebView 的构造参数。
   Widget _buildWebView(BuildContext context) {
+    if (_webViewUnavailable) return _embedUnavailable(context);
     final controller = _controller;
     if (controller == null) {
       // 第一帧先把 controller 建起来，下一帧就能渲染真实控件。
-      _controller = _createController(context);
+      try {
+        _controller = _createController(context);
+      } catch (e, s) {
+        _webViewUnavailable = true;
+        AppLogger.instance.swallow('html_content', 'create_webview', e, s);
+        return _embedUnavailable(context);
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
       return const ColoredBox(color: Color(0x00000000));
     }
     return WebViewWidget(controller: controller);
+  }
+
+  Widget _embedUnavailable(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ColoredBox(
+      color: scheme.surfaceContainerHighest.withOpacity(0.4),
+      child: Center(
+        child: Text(
+          '当前平台暂不支持内嵌播放',
+          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+        ),
+      ),
+    );
   }
 
   WebViewController _createController(BuildContext context) {

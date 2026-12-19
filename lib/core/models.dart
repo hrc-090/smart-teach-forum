@@ -6,6 +6,13 @@ import 'text_format.dart';
 import 'utils.dart';
 import './logger.dart';
 
+/// 把 JSON 动态映射安全地转为 Map<String, dynamic>（空或非 Map 返回空表）。
+Map<String, dynamic> _asMap(dynamic v) {
+  if (v is Map<String, dynamic>) return v;
+  if (v is Map) return Map<String, dynamic>.from(v);
+  return <String, dynamic>{};
+}
+
 /// 安全地把动态值转为 int（缺失或非数字返回 0）。
 int _int(dynamic v) {
   if (v is num) return v.toInt();
@@ -149,7 +156,7 @@ int? _hexColor(dynamic raw) {
 class ForumUser {
   ForumUser.fromJson(Map<String, dynamic> json, [ApiDocument? doc])
       : id = json['id']?.toString() ?? '',
-        attributes = (json['attributes'] ?? const {}) as Map<String, dynamic>,
+        attributes = _asMap(json['attributes']),
         _json = json,
         _doc = doc;
 
@@ -279,7 +286,7 @@ class ForumUser {
 class Tag {
   Tag.fromJson(Map<String, dynamic> json)
       : id = json['id']?.toString() ?? '',
-        attributes = (json['attributes'] ?? const {}) as Map<String, dynamic>,
+        attributes = _asMap(json['attributes']),
         parentId = _parentId(json);
 
   final String id;
@@ -353,7 +360,7 @@ class Tag {
 class Reaction {
   Reaction.fromJson(Map<String, dynamic> json)
       : id = json['id']?.toString() ?? '',
-        attributes = (json['attributes'] ?? const {}) as Map<String, dynamic>;
+        attributes = _asMap(json['attributes']);
 
   final String id;
   final Map<String, dynamic> attributes;
@@ -399,7 +406,7 @@ class Reaction {
 class Discussion {
   Discussion.fromJson(Map<String, dynamic> json, ApiDocument doc)
       : id = json['id']?.toString() ?? '',
-        attributes = (json['attributes'] ?? const {}) as Map<String, dynamic>,
+        attributes = _asMap(json['attributes']),
         _doc = doc,
         _json = json;
 
@@ -552,7 +559,7 @@ class Discussion {
 class Post {
   Post.fromJson(Map<String, dynamic> json, ApiDocument doc)
       : id = json['id']?.toString() ?? '',
-        attributes = (json['attributes'] ?? const {}) as Map<String, dynamic>,
+        attributes = _asMap(json['attributes']),
         _doc = doc,
         _json = json;
 
@@ -912,7 +919,7 @@ class Post {
 class WarningItem {
   WarningItem.fromJson(Map<String, dynamic> json, ApiDocument doc)
       : id = json['id']?.toString() ?? '',
-        attributes = (json['attributes'] ?? const {}) as Map<String, dynamic>,
+        attributes = _asMap(json['attributes']),
         _doc = doc,
         _json = json;
 
@@ -951,7 +958,7 @@ class WarningItem {
 class PostRevision {
   PostRevision.fromJson(Map<String, dynamic> json, ApiDocument doc)
       : id = json['id']?.toString() ?? '',
-        attributes = (json['attributes'] ?? const {}) as Map<String, dynamic>,
+        attributes = _asMap(json['attributes']),
         _doc = doc,
         _json = json;
 
@@ -1002,7 +1009,7 @@ class PostRevision {
 class NotificationItem {
   NotificationItem.fromJson(Map<String, dynamic> json, ApiDocument doc)
       : id = json['id']?.toString() ?? '',
-        attributes = (json['attributes'] ?? const {}) as Map<String, dynamic>,
+        attributes = _asMap(json['attributes']),
         _doc = doc,
         _json = json;
 
@@ -1213,10 +1220,10 @@ class UserBadge {
   final Map<String, dynamic> assignment;
 
   Map<String, dynamic> get _badgeAttrs =>
-      (badge['attributes'] ?? const {}) as Map<String, dynamic>;
+      _asMap(badge['attributes']);
 
   Map<String, dynamic> get _assignmentAttrs =>
-      (assignment['attributes'] ?? const {}) as Map<String, dynamic>;
+      _asMap(assignment['attributes']);
 
   String get id => badge['id']?.toString() ?? '';
   String get name => (_badgeAttrs['name'] ?? '').toString();
