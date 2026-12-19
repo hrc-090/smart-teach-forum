@@ -26,6 +26,7 @@ class PostTile extends StatelessWidget {
     this.currentReactionEmoji,
     this.reactionEmojis = const {},
     this.isOwnPost = false,
+    this.postHtmlLoader,
   }) : super(key: key);
 
   final Post post;
@@ -62,6 +63,9 @@ class PostTile extends StatelessWidget {
 
   /// 是否为当前登录用户自己的楼层（自己的回复不显示表情按钮）。
   final bool isOwnPost;
+
+  /// 功能测试模式按帖子 ID 读取本地正文，供提及弹窗离线展示原文。
+  final Future<String?> Function(String postId)? postHtmlLoader;
 
   @override
   Widget build(BuildContext context) {
@@ -167,6 +171,7 @@ class PostTile extends StatelessWidget {
                 const SizedBox(height: 12),
                 HtmlContent(
                   html: post.contentHtml,
+                  postHtmlLoader: postHtmlLoader,
                   onImageTap: onImageTap,
                   onQuoteText: onQuote,
                   onFloorLink: onFloorLink,

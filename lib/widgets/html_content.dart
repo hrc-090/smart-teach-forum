@@ -40,6 +40,7 @@ class HtmlContent extends StatefulWidget {
     this.onTagTap,
     this.onQuoteText,
     this.onNeedLogin,
+    this.postHtmlLoader,
     this.baseFontSize = 15,
   }) : super(key: key);
 
@@ -61,6 +62,12 @@ class HtmlContent extends StatefulWidget {
   /// 信息跳转回复页。为空时不显示引用入口。
   final void Function(String selected)? onQuoteText;
 
+  /// 按帖子 ID 读取正文 HTML；为空时走线上 `ForumService.getPost`。
+  ///
+  /// 功能测试模式传入本地 fixture 读取器，这样点楼层提及弹窗看原文时
+  /// 也不会访问论坛接口。
+  final Future<String?> Function(String postId)? postHtmlLoader;
+
   /// 正文基础字号。紧凑场景（如楼层上的站务警告条）可以调小。
   final double baseFontSize;
 
@@ -77,6 +84,8 @@ class _HtmlContentState extends State<HtmlContent> {
   void Function(String, int)? get onFloorLink => widget.onFloorLink;
   void Function(String)? get onUserLink => widget.onUserLink;
   void Function(String, String, String)? get onTagTap => widget.onTagTap;
+  Future<String?> Function(String postId)? get postHtmlLoader =>
+      widget.postHtmlLoader;
   double get baseFontSize => widget.baseFontSize;
 
   /// 正文预处理结果（块切分 + 图片列表）。
@@ -696,6 +705,7 @@ class _HtmlContentState extends State<HtmlContent> {
               buildCtx,
               name: name.isNotEmpty ? name : '原回复',
               postId: quoteId,
+              postHtmlLoader: postHtmlLoader,
             );
             return;
           }
@@ -831,6 +841,7 @@ class _HtmlContentState extends State<HtmlContent> {
           context,
           name: label.isNotEmpty ? label : '原回复',
           postId: postId,
+          postHtmlLoader: postHtmlLoader,
         );
         return;
       }
@@ -2421,6 +2432,7 @@ Future<void> _showQuoteDialog(
   required String name,
   required String postId,
   String fallback = '',
+  Future<String?> Function(String postId)? postHtmlLoader,
 }) {
   final scheme = Theme.of(context).colorScheme;
   return showDialog<void>(
@@ -2431,6 +2443,7 @@ Future<void> _showQuoteDialog(
       postId: postId,
       fallback: fallback,
       scheme: scheme,
+      postHtmlLoader: postHtmlLoader,
     ),
   );
 }
@@ -2442,12 +2455,14 @@ class _QuoteDialog extends StatefulWidget {
     required this.postId,
     required this.fallback,
     required this.scheme,
+    this.postHtmlLoader,
   }) : super(key: key);
 
   final String name;
   final String postId;
   final String fallback;
   final ColorScheme scheme;
+  final Future<String?> Function(String postId)? postHtmlLoader;
 
   @override
   State<_QuoteDialog> createState() => _QuoteDialogState();
@@ -2464,12 +2479,18 @@ class _QuoteDialogState extends State<_QuoteDialog> {
   }
 
   Future<void> _fetch() async {
-    final post = widget.postId.isEmpty
-        ? null
-        : await ForumService.instance.getPost(widget.postId);
+    String? html;
+    if (widget.postId.isNotEmpty) {
+      if (widget.postHtmlLoader != null) {
+        html = await widget.postHtmlLoader!(widget.postId);
+      } else {
+        final post = await ForumService.instance.getPost(widget.postId);
+        html = post?.contentHtml;
+      }
+    }
     if (!mounted) return;
     setState(() {
-      _html = post?.contentHtml ?? '';
+      _html = html ?? '';
       _loading = false;
     });
   }
@@ -2546,7 +2567,10 @@ class _QuoteDialogState extends State<_QuoteDialog> {
     }
     if (html.trim().isNotEmpty) {
       // 复用正文渲染，图片、代码块、表情都能正常显示。
-      return HtmlContent(html: html);
+      return HtmlContent(
+        html: html,
+        postHtmlLoader: widget.postHtmlLoader,
+      );
     }
     if (widget.fallback.trim().isNotEmpty) {
       return Text(

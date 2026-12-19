@@ -435,7 +435,7 @@ class TestFixtures {
 </ul>
 <blockquote><div><cite>示例作者 发表于 2026-12-19</cite><p><strong>BBCode 引用：</strong>这是一段 [quote] 示例，包含 <em>斜体</em>、<u>下划线</u> 与 <del>删除线</del>。</p></div></blockquote>
 <p>BBCode 常用语法：<strong>[b] 粗体</strong>、<em>[i] 斜体</em>、<u>[u] 下划线</u>、<del>[s] 删除线</del>、<code>[code] 行内代码</code> 与 <a href="https://example.com" rel="ugc noopener" target="_blank">[url] 链接</a>。</p>
-<p>提及示例：用户 <a href="/u/demo_author" class="UserMention">@示例作者</a>，楼层 <a href="/d/0/2" class="PostMention">@回复用户 #2</a>。</p>
+<p>提及示例：用户 <a href="/u/demo_author" class="UserMention">@示例作者</a>，楼层 <a href="/d/0/2" class="PostMention" data-id="test-post-2">@回复用户 #2</a>。</p>
 <ul><li>[list] 无序列表第一项</li><li>无序列表第二项</li></ul>
 <ol><li>[list=1] 有序列表第一项</li><li>有序列表第二项</li></ol>
 <div id="aaalertbody"><div class="bbalert-box bbsuccess" style="color:green;background-color:white;border-color:green"><span>【CSUCCESS 警告框】BBCode 提示: </span>这是 [CSUCCESS] 语法渲染出的成功提示。</div></div>

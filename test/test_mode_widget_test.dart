@@ -122,6 +122,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('测试帖子详情：点楼层提及弹窗看原回复且不请求网络', (tester) async {
+    final (auth, settings) = await _states();
+    await settings.setTestPostDetail(true);
+
+    await _pump(
+      tester,
+      settings,
+      auth,
+      const DiscussionPage(discussionId: 'real-discussion-id'),
+      size: const Size(390, 1800),
+    );
+
+    final mention = find.text('@回复用户 #2');
+    expect(mention, findsOneWidget);
+    await tester.tap(mention);
+    await _settle(tester);
+
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.text('@回复用户 #2'), findsNWidgets(2));
+    expect(find.text('这是第 2 楼的示例回复，用于检查回复正文、作者头像与楼层操作栏。'),
+        findsOneWidget);
+    expect(_requests, isEmpty, reason: '提及弹窗的原文也应来自本地 fixture');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('测试帖子详情开关：普通入口也用示例详情且不请求', (tester) async {
     final (auth, settings) = await _states();
     await settings.setTestPostDetail(true);

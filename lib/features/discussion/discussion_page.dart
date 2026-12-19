@@ -426,6 +426,14 @@ class _DiscussionPageState extends State<DiscussionPage> {
     }
   }
 
+  /// 测试模式按 ID 取本地示例帖正文，供正文里的楼层提及弹窗使用。
+  Future<String?> _loadTestPostHtml(String postId) async {
+    for (final post in TestFixtures.posts) {
+      if (post.id == postId) return post.contentHtml;
+    }
+    return null;
+  }
+
   /// 跳到指定楼层：以目标为中心重新取一段，并把锚点设到它上面。
   ///
   /// 不再做「估算层高 → jumpTo → ensureVisible 收口」那一套。估算值会随
@@ -1518,6 +1526,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
             key: key,
             post: post,
             isHighlighted: _highlightFloor == number,
+            postHtmlLoader: _testMode ? _loadTestPostHtml : null,
             onImageTap: (urls, index) => Navigator.of(context).push(
               MaterialPageRoute(
                 builder: (_) =>

@@ -167,5 +167,5 @@ Expected: 默认值、写入、重载均通过。
 ### Task 8: 首页三种置顶样式与测试帖提及
 
 - `TestFixtures.discussions` 的示例数据覆盖 `isStickiest`（超级置顶，两枚针）、`isSticky`（普通置顶，一枚针）、`isTagSticky`（板块置顶，一枚针），并让三种样式在首页各排序页签的前三张卡片内出现。
-- 测试帖正文加入 `UserMention`（@示例作者）与 `PostMention`（@回复用户 #2）s9e 渲染结果；测试模式点用户提及进入测试个人主页，点楼层提留在测试帖内跳转。
+- 测试帖正文加入 `UserMention`（@示例作者）与 `PostMention`（@回复用户 #2）s9e 渲染结果；测试模式点用户提及进入测试个人主页，点带 `data-id` 的楼层提及弹出原文预览弹窗并离线读取 fixture 目标楼层。
 - 在 `test_mode_widget_test.dart` 断言首页三种置顶 Tooltip 均出现；在 `test_mode_post_content_test.dart` 断言提及渲染与点击回调。

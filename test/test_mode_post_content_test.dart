@@ -46,6 +46,7 @@ void main() {
     expect(plain, contains('class="spoiler"'));
     expect(plain, contains('class="UserMention"'));
     expect(plain, contains('class="PostMention"'));
+    expect(plain, contains('data-id="test-post-2"'));
   });
 
   testWidgets('测试帖正文渲染媒体卡片与 BBCode 块且不抛异常', (tester) async {
@@ -77,6 +78,7 @@ void main() {
     String? tappedUser;
     String? tappedDiscussion;
     int? tappedFloor;
+    String? loadedPostId;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -87,6 +89,13 @@ void main() {
               onFloorLink: (discussionId, number) {
                 tappedDiscussion = discussionId;
                 tappedFloor = number;
+              },
+              postHtmlLoader: (postId) async {
+                loadedPostId = postId;
+                for (final post in TestFixtures.posts) {
+                  if (post.id == postId) return post.contentHtml;
+                }
+                return null;
               },
             ),
           ),
@@ -106,8 +115,14 @@ void main() {
 
     await tester.tap(postMention);
     await tester.pump();
-    expect(tappedDiscussion, '0');
-    expect(tappedFloor, 2);
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(loadedPostId, 'test-post-2');
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.text('这是第 2 楼的示例回复，用于检查回复正文、作者头像与楼层操作栏。'),
+        findsOneWidget);
+    expect(tappedDiscussion, isNull);
+    expect(tappedFloor, isNull);
     expect(tester.takeException(), isNull);
   });
 }
