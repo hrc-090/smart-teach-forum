@@ -350,14 +350,16 @@ class _DiscussionPageState extends State<DiscussionPage> {
   ///
   /// 其余情况默认让锚点楼层贴住视口上沿。但如果锚点到列表末尾的内容
   /// （含底部留白）总高度不满一屏，贴顶会让底部留出一条空白；倒数第二、
-  /// 第三层同样如此。这时改为让末尾内容贴住视口底部，即把偏移设为
-  /// `正向内容高度 - 视口高度`（负值），不足的前文由反向 sliver 补上；
-  /// 前文也不够时 clamp 到 minScrollExtent，从内容起点顺排。
+  /// 第三层同样如此。此时仅把偏移改成负数只能暂时补满底部——中心锚点
+  /// 视口的 maxScrollExtent 仍停在 0，用户继续往下滑还是会露出底部留白。
+  /// 所以这里把锚点移到当前已加载段的最前一层，让整段变成普通的正向
+  /// 列表，再停到它真正的 maxScrollExtent；滚动范围由内容末端决定，
+  /// 无法再往下滑出空白。
   Future<void> _resetScrollToAnchor({bool showHeader = false}) async {
     if (!mounted) return;
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_scroll.hasClients) return;
-    final pos = _scroll.position;
+    var pos = _scroll.position;
 
     // 计算锚点及之后所有楼层的总高度（正向 sliver 的实际内容高度）。
     // 只有末尾已全部加载且这些楼层都已构建时才能算准；否则按贴顶处理。
@@ -382,12 +384,26 @@ class _DiscussionPageState extends State<DiscussionPage> {
       }
     }
 
+    if (!showHeader &&
+        forwardExtent != null &&
+        forwardExtent < pos.viewportDimension &&
+        _anchor > _minNumber) {
+      setState(() => _anchor = _minNumber);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scroll.hasClients) return;
+      pos = _scroll.position;
+      final target = pos.maxScrollExtent;
+      if (pos.pixels != target) {
+        _lastPixels = target;
+        pos.jumpTo(target);
+      }
+      _lastPixels = target;
+      return;
+    }
+
     final double want;
     if (showHeader) {
       want = pos.minScrollExtent;
-    } else if (forwardExtent != null &&
-        forwardExtent < pos.viewportDimension) {
-      want = forwardExtent - pos.viewportDimension;
     } else {
       want = 0.0;
     }

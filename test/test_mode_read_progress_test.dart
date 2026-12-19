@@ -100,9 +100,21 @@ void main() {
           .firstWhere((t) => t.isHighlighted);
       final rect = tester.getRect(find.byWidget(highlighted));
 
+      final scrollable = tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      final position = scrollable.position;
+
       expect(highlighted.post.number, saved);
       expect(rect.top, greaterThan(400),
           reason: '恢复位置为第 $saved 楼时，不应把它顶到页面最上方导致底部留白');
+      expect(position.pixels, position.maxScrollExtent,
+          reason: '末尾恢复后应停在滚动范围尽头，不能再向下滑出底部留白');
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox());
