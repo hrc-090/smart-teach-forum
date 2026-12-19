@@ -364,6 +364,12 @@ class _UserPageState extends State<UserPage>
                 bottom: TabBar(
                   controller: _tab,
                   isScrollable: true,
+                  // Flutter 3.47 的 Material 3 TabBar 默认值变了：多出底部
+                  // 分割线、指示条缩到文字宽度、可滚动时还会整体右移。
+                  // 官方版基于 Flutter 3.0.x，没有这些变化，这里显式还原旧观感。
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  tabAlignment: TabAlignment.start,
+                  dividerHeight: 0,
                   // 展开和收起压的底色不一样，必须分开取色：
                   // - 展开：标签栏落在头图底部的留白区，那里是
                   //   `_buildHeaderBackground` 的 ColoredBox(surface)，
