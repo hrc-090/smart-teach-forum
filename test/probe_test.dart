@@ -26,4 +26,18 @@ void main() {
       }
     });
   }
+
+  testWidgets('probe full', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(child: HtmlContent(html: guide)),
+      ),
+    ));
+    for (var k = 0; k < 6; k++) {
+      final e = tester.takeException();
+      // ignore: avoid_print
+      print('PROBE_FULL step=$k err=${e == null ? "none" : e.toString().split("\n").first}');
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  });
 }
