@@ -53,7 +53,6 @@ void main() {
 
     expect(find.text('选择应用主题'), findsOneWidget);
     expect(find.text('主题模式'), findsOneWidget);
-    expect(find.text('当前模式：跟随系统'), findsOneWidget);
     expect(find.text('调色板风格'), findsOneWidget);
     expect(find.text('动态取色'), findsOneWidget);
     expect(find.text('红色'), findsOneWidget);

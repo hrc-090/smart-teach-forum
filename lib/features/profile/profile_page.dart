@@ -381,10 +381,6 @@ class _ProfilePageState extends State<ProfilePage> {
           ListTile(
             leading: const Icon(Icons.palette_outlined),
             title: const Text('选择应用主题'),
-            subtitle: Text(
-              '${_themeModeLabel(settings.themeMode)} · '
-              '${settings.themeVariant.variantName}',
-            ),
             trailing: const Icon(Icons.chevron_right, size: 20),
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const ThemeSelectPage()),
@@ -508,7 +504,6 @@ class _ProfilePageState extends State<ProfilePage> {
           SwitchListTile(
             secondary: const Icon(Icons.bookmark_outline),
             title: const Text('记录阅读楼层'),
-            subtitle: const Text('重新打开帖子时回到上次读到的楼层'),
             value: settings.rememberReadFloor,
             onChanged: (v) {
               settings.setRememberReadFloor(v);
@@ -550,7 +545,6 @@ class _ProfilePageState extends State<ProfilePage> {
           SwitchListTile(
             secondary: const Icon(Icons.home_outlined),
             title: const Text('测试首页'),
-            subtitle: const Text('使用内置示例讨论，不请求论坛接口'),
             value: settings.testHome,
             onChanged: (v) => toggle(settings.setTestHome, v),
           ),
@@ -558,7 +552,6 @@ class _ProfilePageState extends State<ProfilePage> {
           SwitchListTile(
             secondary: const Icon(Icons.person_outline),
             title: const Text('测试个人主页'),
-            subtitle: const Text('使用内置示例用户与内容'),
             value: settings.testUserProfile,
             onChanged: (v) => toggle(settings.setTestUserProfile, v),
           ),
@@ -566,7 +559,6 @@ class _ProfilePageState extends State<ProfilePage> {
           SwitchListTile(
             secondary: const Icon(Icons.article_outlined),
             title: const Text('测试帖子详情'),
-            subtitle: const Text('使用内置示例主题、楼层与回复'),
             value: settings.testPostDetail,
             onChanged: (v) => toggle(settings.setTestPostDetail, v),
           ),
@@ -574,7 +566,6 @@ class _ProfilePageState extends State<ProfilePage> {
           SwitchListTile(
             secondary: const Icon(Icons.notifications_none),
             title: const Text('测试通知'),
-            subtitle: const Text('使用内置示例通知，不要求登录'),
             value: settings.testNotifications,
             onChanged: (v) => toggle(settings.setTestNotifications, v),
           ),
@@ -582,7 +573,6 @@ class _ProfilePageState extends State<ProfilePage> {
           SwitchListTile(
             secondary: const Icon(Icons.grid_view_outlined),
             title: const Text('测试板块'),
-            subtitle: const Text('使用内置示例板块与板块内讨论'),
             value: settings.testTags,
             onChanged: (v) => toggle(settings.setTestTags, v),
           ),
@@ -665,14 +655,4 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  String _themeModeLabel(ThemeMode mode) {
-    switch (mode) {
-      case ThemeMode.system:
-        return '跟随系统';
-      case ThemeMode.light:
-        return '浅色';
-      case ThemeMode.dark:
-        return '深色';
-    }
-  }
 }
