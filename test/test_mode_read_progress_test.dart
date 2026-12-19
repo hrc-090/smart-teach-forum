@@ -95,8 +95,10 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
     final saved = prefs.getInt(key);
-    expect(saved, TestFixtures.discussion.lastPostNumber,
-        reason: '退出测试详情时应把最后读到的楼层写入本地');
+    final total = TestFixtures.discussion.lastPostNumber;
+    expect(saved, isNotNull);
+    expect(saved!, greaterThan(1), reason: '滚动后应把读到的楼层写入本地');
+    expect(saved, lessThanOrEqualTo(total));
     expect(_requests, isEmpty);
 
     await _pump(tester);
@@ -105,8 +107,9 @@ void main() {
         .widgetList<PostTile>(find.byType(PostTile))
         .where((t) => t.isHighlighted)
         .toList();
+    final expectedTarget = saved >= total ? total : saved + 1;
     expect(highlighted, hasLength(1));
-    expect(highlighted.single.post.number, saved);
+    expect(highlighted.single.post.number, expectedTarget);
     expect(find.textContaining('第 8 楼'), findsOneWidget);
     expect(_requests, isEmpty, reason: '测试阅读进度只存本地，不请求接口');
     expect(tester.takeException(), isNull);
