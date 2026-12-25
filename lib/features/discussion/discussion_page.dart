@@ -322,7 +322,52 @@ class _DiscussionPageState extends State<DiscussionPage> {
     if (!mounted) return;
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_scroll.hasClients) return;
-    final pos = _scroll.position;
+    var pos = _scroll.position;
+
+    // 恢复位置落在倒数第二、第三层时，锚点后的内容可能不足一屏。
+    // 直接把锚点贴到顶部会让这几层顶在屏幕最上方，底部出现一大片空白。
+    // 只有在末尾已经全部加载且楼层实际高度可测时才处理，避免用估算高度
+    // 改变正常的中段恢复位置。
+    double? forwardExtent;
+    if (!showHeader && !_hasMoreAfter) {
+      var sum = 0.0;
+      var complete = true;
+      for (final n in _sortedNumbers) {
+        if (n < _anchor) continue;
+        final box = _keys[n]?.currentContext?.findRenderObject();
+        if (box is! RenderBox || !box.attached || !box.hasSize) {
+          complete = false;
+          break;
+        }
+        sum += box.size.height;
+        if (n > 1) sum += 1;
+      }
+      if (complete) {
+        sum += 72 + MediaQuery.of(context).padding.bottom;
+        forwardExtent = sum;
+      }
+    }
+
+    // 中心锚点的正向内容不足视口时，改用当前已加载段的第一层作为锚点。
+    // 这样滚动范围由真实内容末端决定，目标楼层仍会出现在视口中部，
+    // 也不会再露出可继续向下滑出的空白区域。
+    if (!showHeader &&
+        forwardExtent != null &&
+        forwardExtent < pos.viewportDimension &&
+        _anchor > _minNumber) {
+      setState(() => _anchor = _minNumber);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scroll.hasClients) return;
+      pos = _scroll.position;
+      final target = pos.maxScrollExtent;
+      if (pos.pixels != target) {
+        _lastPixels = target;
+        pos.jumpTo(target);
+      }
+      _lastPixels = target;
+      return;
+    }
+
     final bool atTail = !showHeader &&
         _maxNumber > 0 &&
         _anchor >= _maxNumber &&
