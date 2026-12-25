@@ -1388,22 +1388,11 @@ class _DiscussionPageState extends State<DiscussionPage> {
             icon: const Icon(Icons.more_vert),
             tooltip: '更多',
             onSelected: (v) {
-              if (v == 'ai') _openAiSummary();
               if (v == 'copy') _copyLink();
               if (v == 'jump') _showQuickJump();
               if (v == 'browser') _openInBrowser();
             },
             itemBuilder: (ctx) => [
-              PopupMenuItem<String>(
-                value: 'ai',
-                child: Row(
-                  children: [
-                    Icon(Icons.auto_awesome, size: 20),
-                    SizedBox(width: 10),
-                    Text('AI 总结'),
-                  ],
-                ),
-              ),
               PopupMenuItem<String>(
                 value: 'copy',
                 child: Row(
