@@ -252,32 +252,32 @@ class _CheckinBannerState extends State<CheckinBanner> {
         Text(heading,
             maxLines: pending ? 1 : 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: scheme.onSurface, fontSize: 16,
+            style: TextStyle(color: scheme.onPrimary, fontSize: 16,
                 fontWeight: FontWeight.w700)),
         if (pending || quote != null) ...[
           const SizedBox(height: 4),
           Text(pending ? '连续签到 $days 天' : quote!.text,
-              style: TextStyle(color: scheme.onSurface, fontSize: 14, height: 1.4)),
+              style: TextStyle(color: scheme.onPrimary, fontSize: 14, height: 1.4)),
         ],
         if (quote != null && quote.source.isNotEmpty) ...[
           const SizedBox(height: 4),
           Text('— ${quote.source}',
-              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
+              style: TextStyle(color: scheme.onPrimary.withOpacity(0.78), fontSize: 12)),
         ],
         if (quote != null && user != null) ...[
           const SizedBox(height: 6),
-          Text(checked, style: TextStyle(color: scheme.primary, fontSize: 12)),
+          Text(checked,
+              style: TextStyle(color: scheme.onPrimary.withOpacity(0.84), fontSize: 12)),
         ],
       ],
     );
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       child: Material(
-        color: Color.alphaBlend(scheme.primary.withOpacity(0.08), scheme.surface),
+        color: scheme.primary,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-          side: BorderSide(color: scheme.primary.withOpacity(0.16)),
         ),
         clipBehavior: Clip.antiAlias,
         child: LayoutBuilder(builder: (context, bounds) {
@@ -298,8 +298,8 @@ class _CheckinBannerState extends State<CheckinBanner> {
                         padding: const EdgeInsets.only(top: 8),
                         child: CircleAvatar(
                           radius: 18,
-                          backgroundColor: scheme.primary.withOpacity(0.12),
-                          child: Icon(icon, size: 21, color: scheme.primary),
+                          backgroundColor: scheme.onPrimary.withOpacity(0.16),
+                          child: Icon(icon, size: 21, color: scheme.onPrimary),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -318,7 +318,7 @@ class _CheckinBannerState extends State<CheckinBanner> {
                     IconButton(
                       tooltip: '关闭',
                       icon: const Icon(Icons.close_rounded, size: 19),
-                      color: scheme.onSurfaceVariant,
+                      color: scheme.onPrimary.withOpacity(0.78),
                       onPressed: _dismiss,
                     ),
                   ],
@@ -331,21 +331,21 @@ class _CheckinBannerState extends State<CheckinBanner> {
                 ),
               if (unread) ...[
                 Divider(height: 1, indent: 14, endIndent: 14,
-                    color: scheme.primary.withOpacity(0.16)),
+                    color: scheme.onPrimary.withOpacity(0.18)),
                 InkWell(
                   onTap: _openNotifications,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                     child: Row(children: [
                       Icon(Icons.notifications_active_outlined,
-                          size: 18, color: scheme.primary),
+                          size: 18, color: scheme.onPrimary),
                       const SizedBox(width: 8),
                       Expanded(child: Text('有 $_unread 条未读通知',
-                          style: TextStyle(color: scheme.onSurface, fontSize: 13))),
+                          style: TextStyle(color: scheme.onPrimary, fontSize: 13))),
                       if (showIcon)
-                        Text('去查看', style: TextStyle(color: scheme.primary,
+                        Text('去查看', style: TextStyle(color: scheme.onPrimary,
                             fontWeight: FontWeight.w600, fontSize: 13)),
-                      Icon(Icons.chevron_right, size: 18, color: scheme.primary),
+                      Icon(Icons.chevron_right, size: 18, color: scheme.onPrimary),
                     ]),
                   ),
                 ),
@@ -361,8 +361,8 @@ class _CheckinBannerState extends State<CheckinBanner> {
     return ElevatedButton(
       onPressed: _checking ? null : _checkIn,
       style: ElevatedButton.styleFrom(
-        primary: scheme.primary,
-        onPrimary: scheme.onPrimary,
+        primary: scheme.onPrimary,
+        onPrimary: scheme.primary,
         minimumSize: const Size(96, 42),
         elevation: 0,
         shape: const StadiumBorder(),
