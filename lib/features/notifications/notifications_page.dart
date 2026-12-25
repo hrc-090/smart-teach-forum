@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/models.dart';
 import '../../core/services/app_state.dart';
+import '../../core/services/banner_events.dart';
 import '../../core/services/forum_service.dart';
 import '../../core/utils.dart';
 import '../../widgets/user_avatar.dart';
@@ -98,6 +99,7 @@ class _NotificationsPageState extends State<NotificationsPage>
     try {
       await ForumService.instance.markAllNotificationsRead();
       if (!mounted) return;
+      BannerEvents.triggerRefresh();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('已全部标记为已读')),
       );
@@ -116,6 +118,7 @@ class _NotificationsPageState extends State<NotificationsPage>
     try {
       await ForumService.instance.markNotificationRead(n.id);
       if (!mounted) return;
+      BannerEvents.triggerRefresh();
       setState(() => _readIds.add(n.id));
     } catch (e, s) {
       AppLogger.instance.swallow('notifications_page', '_markRead', e, s);

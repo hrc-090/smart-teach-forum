@@ -263,7 +263,10 @@ class _PostTile extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        timeAgo(post.createdAt),
+                        post.ipLocationText == null
+                            ? timeAgo(post.createdAt)
+                            : '${timeAgo(post.createdAt)} · '
+                                'IP属地：${post.ipLocationText}',
                         style: TextStyle(
                             fontSize: 12, color: scheme.onSurfaceVariant),
                       ),

@@ -70,6 +70,7 @@ PostTile _tile(
       onUserLink: (_) {},
       onAuthorTap: null,
       onReply: () {},
+      onQuote: (_) {},
       onCopyLink: () {},
       onVote: (_, __) {},
       onReact: () {},

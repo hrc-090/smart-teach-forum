@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/haptics.dart';
 import '../../core/services/app_state.dart';
+import '../../core/services/banner_events.dart';
 import '../../core/services/update_checker.dart';
 import '../home/home_page.dart';
 import '../notifications/notifications_page.dart';
@@ -32,8 +33,17 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
+    AppTabController.selectTab = _selectTab;
     _maybeAutoCheckUpdate();
     _loadIgnoredUsers();
+  }
+
+  @override
+  void dispose() {
+    if (AppTabController.selectTab == _selectTab) {
+      AppTabController.selectTab = null;
+    }
+    super.dispose();
   }
 
   /// 启动时同步服务端的屏蔽用户列表（用于全局列表隐藏被屏蔽内容）。
@@ -79,22 +89,28 @@ class _MainShellState extends State<MainShell> {
     }
   }
 
+  void _selectTab(int i) {
+    if (i != _index) {
+      final settings = context.read<SettingsState>();
+      Haptics.play(
+        enabled: settings.hapticsEnabled,
+        level: settings.hapticsLevel,
+      );
+    }
+    if (i == 0) {
+      // 切回首页时刷新横幅（签到状态 / 未读通知 / 每日一言）。
+      BannerEvents.triggerRefresh();
+    }
+    setState(() => _index = i);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: IndexedStack(index: _index, children: _pages),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) {
-          if (i != _index) {
-            final settings = context.read<SettingsState>();
-            Haptics.play(
-              enabled: settings.hapticsEnabled,
-              level: settings.hapticsLevel,
-            );
-          }
-          setState(() => _index = i);
-        },
+        onDestinationSelected: _selectTab,
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),

@@ -31,7 +31,9 @@ class SmartTeachApp extends StatelessWidget {
           themeMode: settings.themeMode,
           theme: _buildTheme(Brightness.light, settings, lightDynamic),
           darkTheme: _buildTheme(Brightness.dark, settings, darkDynamic),
-          home: const MainShell(),
+          home: MainShell(
+            key: ValueKey<bool>(settings.testDataMode),
+          ),
         );
       },
     );

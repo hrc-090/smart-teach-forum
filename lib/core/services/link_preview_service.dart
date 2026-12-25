@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../api_client.dart';
 import '../config.dart';
 import '../logger.dart';
 
@@ -70,6 +71,8 @@ class LinkPreviewService {
   }
 
   static Future<LinkPreview?> _request(String url) async {
+    // 测试数据模式下不发起任何网络请求。
+    if (ApiClient.instance.testDataMode) return null;
     // 1) 先问论坛：服务端抓取对不少站点比自己抓更稳（有缓存、有代理）。
     final fromForum = await _fromForum(url);
     if (fromForum != null) return fromForum;

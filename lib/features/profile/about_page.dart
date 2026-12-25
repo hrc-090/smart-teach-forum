@@ -1,29 +1,83 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config.dart';
 import '../../core/logger.dart';
+import '../../core/services/app_state.dart';
+import 'contributors_page.dart';
+import 'developer_page.dart';
 
 /// 「关于」二级界面。
-class AboutPage extends StatelessWidget {
+class AboutPage extends StatefulWidget {
   const AboutPage({Key? key}) : super(key: key);
+
+  @override
+  State<AboutPage> createState() => _AboutPageState();
+}
+
+class _AboutPageState extends State<AboutPage> {
+  int _iconTapCount = 0;
+  DateTime? _lastIconTap;
+
+  /// 短按应用图标：连续 7 次开启开发者模式。
+  Future<void> _onIconTap() async {
+    final now = DateTime.now();
+    if (_lastIconTap == null ||
+        now.difference(_lastIconTap!) > const Duration(seconds: 2)) {
+      _iconTapCount = 0;
+    }
+    _lastIconTap = now;
+    _iconTapCount++;
+    if (_iconTapCount < 7) return;
+    _iconTapCount = 0;
+    _lastIconTap = null;
+
+    final settings = context.read<SettingsState>();
+    if (!settings.devMode) {
+      await settings.setDevMode(true);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('开发者模式已开启')));
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const DeveloperPage()),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final settings = context.watch<SettingsState>();
     return Scaffold(
       appBar: AppBar(title: const Text('关于')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
+      body: Theme(
+        data: Theme.of(context).copyWith(
+          // 与「编辑资料」页保持一致：卡片左右留白交给列表本身，不再叠一层
+          // 全局 cardTheme 的 16 横向 margin，圆角 12、无描边。
+          cardTheme: Theme.of(context).cardTheme.copyWith(
+                margin: const EdgeInsets.symmetric(vertical: 6),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+        ),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
           Center(
             child: Column(
               children: [
-                CircleAvatar(
-                  radius: 40,
-                  backgroundColor: scheme.primary.withOpacity(0.12),
-                  child: Icon(Icons.forum_outlined,
-                      size: 44, color: scheme.primary),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _onIconTap,
+                  child: CircleAvatar(
+                    radius: 40,
+                    backgroundColor: scheme.primary.withOpacity(0.12),
+                    child: Icon(Icons.forum_outlined,
+                        size: 44, color: scheme.primary),
+                  ),
                 ),
                 const SizedBox(height: 16),
                 const Text(
@@ -36,6 +90,13 @@ class AboutPage extends StatelessWidget {
                   style:
                       TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
                 ),
+                if (settings.devMode) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '开发者模式已开启',
+                    style: TextStyle(fontSize: 12, color: scheme.primary),
+                  ),
+                ],
               ],
             ),
           ),
@@ -54,18 +115,43 @@ class AboutPage extends StatelessWidget {
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.source, size: 20),
-                  title: const Text('源代码',
-                      style: TextStyle(fontSize: 14, color: Colors.grey)),
-                  subtitle: const Text('查看开源仓库'),
+                  title: Text('源代码',
+                      style: TextStyle(
+                          fontSize: 14, color: scheme.onSurface)),
                   trailing: const Icon(Icons.open_in_new, size: 18),
                   onTap: _openSource,
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.people_outline, size: 20),
+                  title: Text('贡献者',
+                      style: TextStyle(
+                          fontSize: 14, color: scheme.onSurface)),
+                  trailing: const Icon(Icons.chevron_right, size: 20),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                        builder: (_) => const ContributorsPage()),
+                  ),
                 ),
               ],
             ),
           ),
+          if (settings.devMode) ...[
+            const SizedBox(height: 16),
+            Card(
+              child: ListTile(
+                leading: Icon(Icons.developer_mode, color: scheme.primary),
+                title: const Text('开发者模式'),
+                trailing: const Icon(Icons.chevron_right, size: 20),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const DeveloperPage()),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
               '本应用为「${AppConfig.siteName}」的非官方第三方客户端，'
               '使用 Flutter 开源框架构建，覆盖论坛浏览、发帖、回复、搜索、'
@@ -77,7 +163,8 @@ class AboutPage extends StatelessWidget {
               ),
             ),
           ),
-        ],
+          ],
+        ),
       ),
     );
   }

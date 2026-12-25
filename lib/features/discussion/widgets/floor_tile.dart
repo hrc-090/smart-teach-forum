@@ -109,6 +109,18 @@ class PostTile extends StatelessWidget {
                                     fontSize: 11.5,
                                     color: scheme.onSurfaceVariant),
                               ),
+                              if (post.ipLocationText != null) ...[
+                                Text(' · ',
+                                    style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: scheme.onSurfaceVariant)),
+                                Text(
+                                  'IP属地：${post.ipLocationText}',
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: scheme.onSurfaceVariant),
+                                ),
+                              ],
                               if (post.editedAt != null) ...[
                                 const Text(' · ',
                                     style: TextStyle(

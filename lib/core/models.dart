@@ -3,6 +3,7 @@ import 'dart:ui' show Color;
 
 import 'config.dart';
 import 'follow_level.dart';
+import 'ip_location.dart';
 import 'text_format.dart';
 import 'utils.dart';
 import './logger.dart';
@@ -274,6 +275,15 @@ class ForumUser {
 
   /// 上次签到时间。
   String? get lastCheckinTime => attributes['lastCheckinTime'] as String?;
+
+  /// IP 属地（ffans/ip-location 扩展），无数据时为 null。
+  String? get ipLocationText => formatIpLocation(attributes['ipLocation']);
+
+  /// 未读通知数（仅当前登录用户会下发，未下发时为 null）。
+  int? get unreadNotificationCount {
+    final v = attributes['unreadNotificationCount'];
+    return v is num ? v.toInt() : null;
+  }
 }
 
 /// 标签（板块）
@@ -789,6 +799,9 @@ class Post {
 
   /// 当前用户能否举报这条回复（flarum-flags）。
   bool get canFlag => (attributes['canFlag'] ?? false) == true;
+
+  /// IP 属地（ffans/ip-location 扩展），无数据时为 null。
+  String? get ipLocationText => formatIpLocation(attributes['ipLocation']);
 
   // --- the-turk/flarum-diff：编辑历史 ---
 

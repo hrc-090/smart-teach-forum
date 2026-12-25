@@ -15,7 +15,7 @@ import '../../core/logger.dart';
 /// 内置浏览器 SSO 登录。
 ///
 /// 打开论坛的 FoF Passport 授权入口（/auth/passport），
-/// 经 auth.smart-teach.cn 完成 OAuth 登录后，从 WebView 提取：
+/// 经 FoF Passport 授权站点完成 OAuth 登录后，从 WebView 提取：
 /// 1. 登录会话 Cookie（flarum_session，HttpOnly，走原生 Channel 读取）
 /// 2. 页面 payload 里的 session.userId 与 session.csrfToken
 /// 3. payload resources 里的当前用户信息
@@ -109,7 +109,7 @@ class _WebLoginPageState extends State<WebLoginPage> {
     if (_done || _checking) return;
 
     // Casdoor 登录页是另一个站点，等它的 React 渲染完再检查深色主题。
-    if (url.startsWith('https://auth.smart-teach.cn/')) {
+    if (url.startsWith('${AppConfig.passportAuthOrigin}/')) {
       final controller = _controller;
       if (controller == null) return;
       await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -316,7 +316,7 @@ class _WebLoginPageState extends State<WebLoginPage> {
             onWebViewCreated: _onWebViewCreated,
             // onWebViewCreated 时页面未必已经落到 Casdoor 域名，这里再补一次。
             onPageStarted: (url) {
-              if (!url.startsWith('https://auth.smart-teach.cn/')) return;
+              if (!url.startsWith('${AppConfig.passportAuthOrigin}/')) return;
               final controller = _controller;
               if (controller != null) {
                 _writeTheme(

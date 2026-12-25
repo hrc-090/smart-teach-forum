@@ -93,6 +93,13 @@ class ForumService {
     _tagsInFlight = null;
   }
 
+  /// 切换测试数据 / API 域名后清掉本地缓存，避免串用旧环境的数据。
+  void resetCachesForEnvChange() {
+    _tagsCache = null;
+    _tagsCacheAt = null;
+    _tagsInFlight = null;
+  }
+
   /// 设置板块关注状态（fof/follow-tags）。
   ///
   /// 端点：`POST /api/tags/{id}/subscription`，请求体是
@@ -178,6 +185,35 @@ class ForumService {
         .toList();
     return PageResult(items,
         nextOffset: items.length >= limit ? offset + limit : null);
+  }
+
+  /// 当前用户关注的讨论（flarum-subscriptions）。
+  Future<PageResult<Discussion>> getFollowedDiscussions({
+    int offset = 0,
+    int limit = AppConfig.pageSize,
+  }) async {
+    final q = <String, String>{
+      ..._includeDiscussion,
+      'sort': '-lastPostedAt',
+      'page[offset]': '$offset',
+      'page[limit]': '$limit',
+      'filter[q]': 'is:following',
+    };
+    final doc = await _api.get('/discussions', query: q);
+    final items = doc.dataList
+        .map((e) => Discussion.fromJson(e as Map<String, dynamic>, doc))
+        .toList();
+    return PageResult(items,
+        nextOffset: items.length >= limit ? offset + limit : null);
+  }
+
+  /// 未读通知数。优先使用会话用户上的 `unreadNotificationCount`，
+  /// 取不到时退化为拉一页通知自行统计未读。
+  Future<int> getUnreadNotificationCount(ForumUser? user) async {
+    final fromUser = user?.unreadNotificationCount;
+    if (fromUser != null) return fromUser;
+    final result = await getNotifications(offset: 0, limit: 50);
+    return result.items.where((n) => !n.isRead).length;
   }
 
   /// 单个讨论详情（含首帖与标签）。
@@ -470,6 +506,13 @@ class ForumService {
     String filename,
     List<int> bytes,
   ) async {
+    if (_api.testDataMode) {
+      final id = path.split('/').length > 2 ? path.split('/')[2] : '';
+      return ForumUser.fromJson(<String, dynamic>{
+        'id': id,
+        'attributes': <String, dynamic>{},
+      });
+    }
     final req = http.MultipartRequest(
       'POST',
       Uri.parse('${AppConfig.apiUrl}$path'),
@@ -906,6 +949,9 @@ class ForumService {
     String filename,
     List<int> bytes,
   ) async {
+    if (_api.testDataMode) {
+      return 'https://stcn.tjhzzc.cn/assets/files/test-data-image.png';
+    }
     final req = http.MultipartRequest(
       'POST',
       Uri.parse('${AppConfig.apiUrl}/fof/upload'),

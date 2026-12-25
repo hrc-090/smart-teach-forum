@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config.dart';
+import '../../core/browse_history.dart';
 import '../../core/draft_store.dart';
 import '../../core/design_tokens.dart';
 import '../../core/logger.dart';
@@ -24,6 +25,7 @@ import '../profile/user_page.dart';
 import '../tags/tag_discussions_page.dart';
 import 'edit_history_page.dart';
 import 'image_viewer_page.dart';
+import 'widgets/ai_summary_sheet.dart';
 
 part 'widgets/detail_badge.dart';
 part 'widgets/floor_tile.dart';
@@ -255,6 +257,11 @@ class _DiscussionPageState extends State<DiscussionPage> {
           .getPostsNear(widget.discussionId, target, limit: 40);
       if (!mounted) return;
       _applySegment(discussion, posts, target);
+      // 记录到本地浏览历史，供「我的 → 历史记录」展示。
+      unawaited(BrowseHistoryStore.instance.record(
+        discussion.id,
+        discussion.title.isNotEmpty ? discussion.title : widget.initialTitle,
+      ));
       _anchored = true;
       if (target > 1) _highlightFloor = target;
       // 必须先结束 loading：占位状态下列表还没挂到 controller 上，
@@ -786,7 +793,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
   }
 
   void _copyLink({int? postNumber}) {
-    const base = AppConfig.baseUrl;
+    final base = AppConfig.baseUrl;
     final url = postNumber == null
         ? '$base/d/${widget.discussionId}'
         : '$base/d/${widget.discussionId}/$postNumber';
@@ -939,6 +946,48 @@ class _DiscussionPageState extends State<DiscussionPage> {
           authorName: post.author?.displayName,
         ),
       ),
+    );
+  }
+
+  /// 汇总当前已加载的楼层正文，交给 AI 总结面板。
+  void _openAiSummary() {
+    final sorted = _byNumber.values
+        .where((p) => !p.isEvent)
+        .toList()
+      ..sort((a, b) => (a.number ?? 0).compareTo(b.number ?? 0));
+    if (sorted.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('还没有可总结的内容')),
+      );
+      return;
+    }
+    final buf = StringBuffer();
+    for (final p in sorted.take(40)) {
+      final text = stripHtml(p.contentHtml).trim();
+      if (text.isEmpty) continue;
+      final author = p.author?.displayName.isNotEmpty == true
+          ? p.author!.displayName
+          : (p.author?.username.isNotEmpty == true
+              ? p.author!.username
+              : '匿名');
+      final numLabel = p.number == null ? '' : '${p.number}楼 ';
+      buf.writeln('【$numLabel$author】$text');
+      if (buf.length >= 16000) break;
+    }
+    var content = buf.toString().trim();
+    if (content.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('帖子正文为空，无法总结')),
+      );
+      return;
+    }
+    if (content.length > 16000) {
+      content = '${content.substring(0, 16000)}\n…（内容过长已截断）';
+    }
+    showAiSummarySheet(
+      context,
+      title: _title.isNotEmpty ? _title : (_discussion?.title ?? ''),
+      content: content,
     );
   }
 
@@ -1325,16 +1374,32 @@ class _DiscussionPageState extends State<DiscussionPage> {
           ),
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.auto_awesome),
+            tooltip: 'AI 总结',
+            onPressed: _openAiSummary,
+          ),
           if (_loggedIn) _subscriptionAction(Theme.of(context).colorScheme),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert),
             tooltip: '更多',
             onSelected: (v) {
+              if (v == 'ai') _openAiSummary();
               if (v == 'copy') _copyLink();
               if (v == 'jump') _showQuickJump();
               if (v == 'browser') _openInBrowser();
             },
             itemBuilder: (ctx) => [
+              PopupMenuItem<String>(
+                value: 'ai',
+                child: Row(
+                  children: [
+                    Icon(Icons.auto_awesome, size: 20),
+                    SizedBox(width: 10),
+                    Text('AI 总结'),
+                  ],
+                ),
+              ),
               PopupMenuItem<String>(
                 value: 'copy',
                 child: Row(
@@ -1715,7 +1780,10 @@ class _DiscussionPageState extends State<DiscussionPage> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            formatDateTime(firstPost.createdAt),
+                            firstPost.ipLocationText == null
+                                ? formatDateTime(firstPost.createdAt)
+                                : '${formatDateTime(firstPost.createdAt)} · '
+                                    'IP属地：${firstPost.ipLocationText}',
                             style: TextStyle(
                                 fontSize: 11.5,
                                 color:

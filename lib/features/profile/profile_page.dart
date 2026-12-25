@@ -1,26 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/config.dart';
-import '../../core/haptics.dart';
-import '../../core/card_prefs.dart';
+import '../../core/browse_history.dart';
 import '../../core/models.dart';
-import '../../core/theme_presets.dart';
 import '../../core/services/app_state.dart';
 import '../../core/services/forum_service.dart';
-import '../../core/services/update_checker.dart';
+import '../../core/utils.dart';
 import '../../widgets/user_avatar.dart';
 import '../auth/web_login_page.dart';
-import 'about_page.dart';
-import 'account_security_page.dart';
-import 'edit_profile_page.dart';
-import 'ignored_users_page.dart';
-import 'logs_page.dart';
+import '../discussion/discussion_page.dart';
+import 'followed_discussions_page.dart';
+import 'settings_page.dart';
 import 'user_page.dart';
-import '../../core/logger.dart';
 
-/// 「我的」页：登录态、个人主页入口、账号与个性化设置。
+/// 「我的」页：资料卡片、关注的帖子卡片、历史记录卡片。
+///
+/// 所有设置项收进右上角设置入口（[SettingsPage]），这里只保留个人信息
+/// 与最近动态，首屏更干净。
 class ProfilePage extends StatefulWidget {
   const ProfilePage({Key? key}) : super(key: key);
 
@@ -31,20 +27,104 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   ForumUser? _me;
 
+  final List<Discussion> _followed = [];
+  bool _followedLoading = false;
+  String? _followedError;
+
+  bool? _wasLoggedIn;
+
   @override
   void initState() {
     super.initState();
     _loadMe();
+    _loadFollowed();
+    BrowseHistoryStore.instance.ensureLoaded();
   }
 
   Future<void> _loadMe() async {
     final auth = context.read<AuthState>();
-    if (!auth.isLoggedIn || auth.userId == null) return;
-    final user = await ForumService.instance.getUser(auth.userId!);
-    if (mounted) setState(() => _me = user);
+    if (!auth.isLoggedIn || auth.userId == null) {
+      if (mounted) setState(() => _me = null);
+      return;
+    }
+    try {
+      final user = await ForumService.instance.getUser(auth.userId!);
+      if (mounted) setState(() => _me = user);
+    } catch (_) {
+      // 加载失败保留登录态兜底信息。
+    }
   }
 
-  /// 构建「我自己」的用户对象（_me 未加载完时用登录态兜底）。
+  Future<void> _loadFollowed() async {
+    final auth = context.read<AuthState>();
+    if (!auth.isLoggedIn) {
+      if (mounted) {
+        setState(() {
+          _followed.clear();
+          _followedLoading = false;
+          _followedError = null;
+        });
+      }
+      return;
+    }
+    setState(() {
+      _followedLoading = true;
+      _followedError = null;
+    });
+    try {
+      final result = await ForumService.instance.getFollowedDiscussions(limit: 10);
+      if (!mounted) return;
+      setState(() {
+        _followed
+          ..clear()
+          ..addAll(result.items);
+        _followedLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _followedLoading = false;
+        _followedError = e.toString();
+      });
+    }
+  }
+
+  Future<void> _refreshAll() async {
+    await Future.wait([
+      _loadMe(),
+      _loadFollowed(),
+      BrowseHistoryStore.instance.ensureLoaded(),
+    ]);
+  }
+
+  Future<void> _openDiscussion(String id, String title) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DiscussionPage(discussionId: id, initialTitle: title),
+      ),
+    );
+    if (!mounted) return;
+    // 回来时关注状态可能变了（在帖子内取消/关注）。
+    _loadFollowed();
+  }
+
+  Future<void> _openSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const SettingsPage()),
+    );
+    if (!mounted) return;
+    _loadMe();
+    _loadFollowed();
+  }
+
+  Future<void> _openFollowedAll() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const FollowedDiscussionsPage()),
+    );
+    if (!mounted) return;
+    _loadFollowed();
+  }
+
   ForumUser _selfUser(AuthState auth) {
     if (_me != null) return _me!;
     final attrs = <String, dynamic>{
@@ -67,28 +147,34 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  void _openEditProfile(ForumUser me) {
-    Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => EditProfilePage(user: me)))
-        .then((_) => _loadMe());
-  }
-
-  void _openAccountSecurity(ForumUser me) {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => AccountSecurityPage(user: me)),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthState>();
 
+    // 登录状态变化时刷新关注列表与个人信息。
+    if (_wasLoggedIn != null && _wasLoggedIn != auth.isLoggedIn) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _loadMe();
+        _loadFollowed();
+      });
+    }
+    _wasLoggedIn = auth.isLoggedIn;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('我的')),
+      appBar: AppBar(
+        title: const Text('我的'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: '设置',
+            onPressed: _openSettings,
+          ),
+        ],
+      ),
       body: Theme(
         data: Theme.of(context).copyWith(
-          // 设置卡片回到原版外观：圆角 12、无描边；左右留白交给列表本身，
-          // 不再叠一层 margin（之前比原版窄了 32px）。
+          // 卡片左右留白交给列表本身，圆角 12、无描边，与编辑资料页一致。
           cardTheme: Theme.of(context).cardTheme.copyWith(
                 margin: const EdgeInsets.symmetric(vertical: 6),
                 shape: RoundedRectangleBorder(
@@ -96,28 +182,33 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
               ),
         ),
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (auth.isLoggedIn) ..._buildLoggedIn(auth) else ..._buildGuest(),
-            const SizedBox(height: 8),
-            _buildPreferencesCard(),
-            const SizedBox(height: 8),
-            _buildUpdateCard(),
-            const SizedBox(height: 8),
-            _buildOtherCard(),
-            if (auth.isLoggedIn) ...[
+        child: RefreshIndicator(
+          onRefresh: _refreshAll,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (auth.isLoggedIn)
+                ..._buildProfileCard(auth)
+              else
+                ..._buildGuestCard(),
               const SizedBox(height: 8),
-              _buildAccountCard(auth),
+              _buildFollowedCard(auth),
+              const SizedBox(height: 8),
+              _buildHistoryCard(),
+              const SizedBox(height: 16),
             ],
-            const SizedBox(height: 16),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  List<Widget> _buildLoggedIn(AuthState auth) {
+  // ---------------------------------------------------------------------
+  // 资料卡片
+  // ---------------------------------------------------------------------
+
+  List<Widget> _buildProfileCard(AuthState auth) {
     final me = _selfUser(auth);
     final name = me.displayName.isNotEmpty
         ? me.displayName
@@ -135,7 +226,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   if (_me != null)
                     UserAvatar(user: _me!, radius: 28, showGroupRing: true)
                   else
-                    CircleAvatar(
+                    const CircleAvatar(
                       radius: 28,
                       child: Icon(Icons.person, size: 32),
                     ),
@@ -151,6 +242,12 @@ class _ProfilePageState extends State<ProfilePage> {
                         Text('UID: $uid',
                             style: const TextStyle(
                                 fontSize: 12, color: Colors.grey)),
+                        if (_me?.ipLocationText != null) ...[
+                          const SizedBox(height: 2),
+                          Text('IP属地：${_me!.ipLocationText}',
+                              style: const TextStyle(
+                                  fontSize: 12, color: Colors.grey)),
+                        ],
                       ],
                     ),
                   ),
@@ -184,153 +281,7 @@ class _ProfilePageState extends State<ProfilePage> {
     ];
   }
 
-  Widget _buildAccountCard(AuthState auth) {
-    final me = _selfUser(auth);
-    return Card(
-      child: Column(
-        children: [
-          const ListTile(
-            leading: Icon(Icons.manage_accounts_outlined),
-            title: Text('账号', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-          _menuTile(Icons.edit_outlined, '编辑资料', () => _openEditProfile(me)),
-          _menuTile(
-              Icons.lock_outline, '账号与安全', () => _openAccountSecurity(me)),
-          ListTile(
-            leading: const Icon(Icons.block),
-            title: const Text('屏蔽列表'),
-            trailing: const Icon(Icons.chevron_right, size: 20),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const IgnoredUsersPage()),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildUpdateCard() {
-    final settings = context.watch<SettingsState>();
-    return Card(
-      child: Column(
-        children: [
-          const ListTile(
-            leading: Icon(Icons.system_update_alt_outlined),
-            title: Text('更新', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-          SwitchListTile(
-            secondary: const Icon(Icons.autorenew),
-            title: const Text('自动检查更新'),
-            value: settings.autoCheckUpdate,
-            onChanged: (v) {
-              settings.setAutoCheckUpdate(v);
-              _haptic();
-            },
-          ),
-          const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.update),
-            title: const Text('检查更新'),
-            trailing: const Icon(Icons.chevron_right, size: 20),
-            onTap: _checkUpdate,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _checkUpdate() async {
-    final messenger = ScaffoldMessenger.of(context);
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('正在检查更新…')));
-
-    final result = await UpdateChecker.check();
-    if (!mounted) return;
-
-    if (result == null) {
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('检查更新失败，请检查网络后重试')));
-      return;
-    }
-
-    messenger.hideCurrentSnackBar();
-    if (result.hasUpdate) {
-      await _showUpdateDialog(result);
-    } else {
-      messenger.showSnackBar(const SnackBar(content: Text('当前已是最新版本')));
-    }
-  }
-
-  Future<void> _showUpdateDialog(UpdateResult result) async {
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('发现新版本 ${result.latestVersion}'),
-        content: Text(
-          '当前版本 ${AppConfig.appVersion}，最新版本 ${result.latestVersion}。',
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('稍后'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              await _openUrl(result.releaseUrl);
-            },
-            child: const Text('前往下载'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _openUrl(String url) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null) return;
-    try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (e, s) {
-      AppLogger.instance.swallow('profile_page', '_openUrl', e, s);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('无法打开链接')),
-        );
-      }
-    }
-  }
-
-  Widget _menuTile(IconData icon, String title, VoidCallback onTap) {
-    return ListTile(
-      leading: Icon(icon),
-      title: Text(title),
-      trailing: const Icon(Icons.chevron_right, size: 20),
-      onTap: onTap,
-    );
-  }
-
-  Widget _divider() => Container(width: 1, height: 32, color: Colors.black12);
-
-  Widget _stat(int value, String label) {
-    return Expanded(
-      child: Column(
-        children: [
-          Text('$value',
-              style:
-                  const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 2),
-          Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey)),
-        ],
-      ),
-    );
-  }
-
-  List<Widget> _buildGuest() {
+  List<Widget> _buildGuestCard() {
     return [
       Card(
         child: Padding(
@@ -349,7 +300,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 onPressed: () => Navigator.of(context)
                     .push(
                         MaterialPageRoute(builder: (_) => const WebLoginPage()))
-                    .then((_) => _loadMe()),
+                    .then((_) => _refreshAll()),
                 icon: const Icon(Icons.login),
                 label: const Text('登录'),
               ),
@@ -360,322 +311,246 @@ class _ProfilePageState extends State<ProfilePage> {
     ];
   }
 
-  /// 偏好入口：外观与交互各自有独立页面，这里只挂入口。
-  /// 原来「外观」「交互与反馈」「列表与卡片」三个二级页，全部平铺到这里。
-  ///
-  /// 设置项本来就不多，二级页点进去只看得到两三个开关，来回切页比直接
-  /// 摊开更麻烦。卡片外观保持原样：圆角 12、无描边、分隔线分隔。
-  Widget _buildPreferencesCard() {
-    final settings = context.watch<SettingsState>();
+  // ---------------------------------------------------------------------
+  // 关注的帖子卡片
+  // ---------------------------------------------------------------------
+
+  Widget _buildFollowedCard(AuthState auth) {
     final scheme = Theme.of(context).colorScheme;
-    void haptic() => Haptics.play(
-        enabled: settings.hapticsEnabled, level: settings.hapticsLevel);
-
-    final presets = <Widget>[
-      for (var i = 0; i < kThemePresets.length; i++)
-        _PresetSwatch(
-          settings: settings,
-          scheme: scheme,
-          index: i,
-        ),
-    ];
-
     return Card(
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _cardHeader('外观', Icons.palette_outlined),
-
           ListTile(
-            leading: const Icon(Icons.brightness_6_outlined),
-            title: const Text('深色模式'),
-            trailing: DropdownButton<ThemeMode>(
-              value: settings.themeMode,
-              isDense: true,
-              underline: const SizedBox.shrink(),
-              onChanged: (m) {
-                if (m != null) settings.setThemeMode(m);
-              },
-              items: const [
-                DropdownMenuItem(value: ThemeMode.system, child: Text('跟随系统')),
-                DropdownMenuItem(value: ThemeMode.light, child: Text('浅色')),
-                DropdownMenuItem(value: ThemeMode.dark, child: Text('深色')),
-              ],
-            ),
+            leading: const Icon(Icons.bookmark_outline),
+            title: const Text('关注的帖子',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            trailing: auth.isLoggedIn && _followed.isNotEmpty
+                ? TextButton(
+                    onPressed: _openFollowedAll,
+                    child: const Text('查看全部'),
+                  )
+                : null,
           ),
-          const Divider(height: 1),
-          SwitchListTile(
-            secondary: const Icon(Icons.auto_awesome),
-            title: const Text('动态取色'),
-            value: settings.dynamicColor,
-            onChanged: (v) {
-              settings.setDynamicColor(v);
-              haptic();
-            },
+          if (!auth.isLoggedIn)
+            _cardHint('登录后查看关注的帖子')
+          else if (_followedLoading && _followed.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Center(
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            )
+          else if (_followedError != null && _followed.isEmpty)
+            InkWell(
+              onTap: _loadFollowed,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                child: Text(
+                  '加载失败，点击重试',
+                  style: TextStyle(fontSize: 13, color: scheme.error),
+                ),
+              ),
+            )
+          else if (_followed.isEmpty)
+            _cardHint('还没有关注的帖子')
+          else
+            for (var i = 0; i < _followed.length && i < 3; i++) ...[
+              if (i > 0) const Divider(height: 1),
+              _discussionTile(
+                discussionId: _followed[i].id,
+                title: _followed[i].title,
+                meta: _followedMeta(_followed[i]),
+              ),
+            ],
+        ],
+      ),
+    );
+  }
+
+  String _followedMeta(Discussion d) {
+    final author = d.author?.displayName ?? '';
+    final parts = <String>[];
+    if (author.isNotEmpty) parts.add(author);
+    parts.add('${d.commentCount} 回复');
+    final t = timeAgo(d.lastPostedAt);
+    if (t.isNotEmpty) parts.add(t);
+    return parts.join(' · ');
+  }
+
+  // ---------------------------------------------------------------------
+  // 历史记录卡片
+  // ---------------------------------------------------------------------
+
+  Widget _buildHistoryCard() {
+    return AnimatedBuilder(
+      animation: BrowseHistoryStore.instance,
+      builder: (context, _) {
+        final store = BrowseHistoryStore.instance;
+        final entries = store.entries;
+        final scheme = Theme.of(context).colorScheme;
+        return Card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.history),
+                title: const Text('历史记录',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                trailing: entries.isNotEmpty
+                    ? TextButton(
+                        onPressed: _confirmClearHistory,
+                        child: Text(
+                          '清空',
+                          style: TextStyle(fontSize: 13, color: scheme.primary),
+                        ),
+                      )
+                    : null,
+              ),
+              if (!store.loaded)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                )
+              else if (entries.isEmpty)
+                _cardHint('暂无浏览记录')
+              else
+                for (var i = 0; i < entries.length && i < 5; i++) ...[
+                  if (i > 0) const Divider(height: 1),
+                  _discussionTile(
+                    discussionId: entries[i].discussionId,
+                    title: entries[i].title,
+                    meta: timeAgo(entries[i].viewedAt.toIso8601String()),
+                    onRemove: () => store.remove(entries[i].discussionId),
+                  ),
+                ],
+            ],
           ),
-          // 配色预设：只在不用动态取色时才有意义，跟着开关一起收起。
-          if (!settings.dynamicColor) ...[
-            const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+        );
+      },
+    );
+  }
+
+  Future<void> _confirmClearHistory() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('清空历史记录？'),
+        content: const Text('清空后本地浏览记录将无法恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('清空'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await BrowseHistoryStore.instance.clear();
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // 通用小组件
+  // ---------------------------------------------------------------------
+
+  Widget _cardHint(String text) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 13,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+
+  Widget _discussionTile({
+    required String discussionId,
+    required String title,
+    required String meta,
+    VoidCallback? onRemove,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: () => _openDiscussion(discussionId, title),
+      onLongPress: onRemove,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+        child: Row(
+          children: [
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('配色预设',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 12),
-                  Wrap(spacing: 14, runSpacing: 14, children: presets),
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.35,
+                    ),
+                  ),
+                  if (meta.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      meta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
+            if (onRemove != null)
+              IconButton(
+                icon: Icon(Icons.close, size: 16, color: scheme.outline),
+                tooltip: '移除',
+                onPressed: onRemove,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              )
+            else
+              Icon(Icons.chevron_right, size: 18, color: scheme.outline),
           ],
-          const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.animation),
-            title: const Text('页面过渡动画'),
-            trailing: DropdownButton<PageTransitionType>(
-              value: settings.pageTransition,
-              isDense: true,
-              underline: const SizedBox.shrink(),
-              onChanged: (t) {
-                if (t != null) settings.setPageTransition(t);
-              },
-              items: [
-                for (final t in PageTransitionType.values)
-                  DropdownMenuItem(value: t, child: Text(t.label)),
-              ],
-            ),
-          ),
-
-          const Divider(height: 1),
-          SwitchListTile(
-            secondary: const Icon(Icons.vibration),
-            title: const Text('震动反馈'),
-            value: settings.hapticsEnabled,
-            onChanged: (v) {
-              settings.setHaptics(v);
-              // 打开时就按当前档位震一下，顺手给了个预览。
-              Haptics.play(enabled: v, level: settings.hapticsLevel);
-            },
-          ),
-          if (settings.hapticsEnabled) ...[
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.graphic_eq),
-              title: const Text('震动强度'),
-              trailing: DropdownButton<HapticsLevel>(
-                value: settings.hapticsLevel,
-                isDense: true,
-                underline: const SizedBox.shrink(),
-                onChanged: (l) {
-                  if (l == null) return;
-                  settings.setHapticsLevel(l);
-                  // 选中即试，三档的差别能马上感觉到。
-                  Haptics.play(enabled: true, level: l);
-                },
-                items: [
-                  for (final l in HapticsLevel.values)
-                    DropdownMenuItem(value: l, child: Text(l.label)),
-                ],
-              ),
-            ),
-          ],
-
-          SwitchListTile(
-            secondary: const Icon(Icons.text_fields),
-            title: const Text('工具栏显示功能名'),
-            value: settings.toolbarLabels,
-            onChanged: (v) {
-              settings.setToolbarLabels(v);
-              haptic();
-            },
-          ),
-          const Divider(height: 1),
-          SwitchListTile(
-            secondary: const Icon(Icons.label_outline),
-            title: const Text('显示帖子板块'),
-            value: settings.showDiscussionTags,
-            onChanged: (v) {
-              settings.setShowDiscussionTags(v);
-              haptic();
-            },
-          ),
-          const Divider(height: 1),
-          ListTile(
-            enabled: settings.showDiscussionTags,
-            leading: const Icon(Icons.vertical_align_top),
-            title: const Text('板块显示位置'),
-            trailing: DropdownButton<CardTagPosition>(
-              value: settings.cardTagPosition,
-              isDense: true,
-              underline: const SizedBox.shrink(),
-              onChanged: settings.showDiscussionTags
-                  ? (p) {
-                      if (p != null) {
-                        settings.setCardTagPosition(p);
-                        haptic();
-                      }
-                    }
-                  : null,
-              items: [
-                for (final p in CardTagPosition.values)
-                  DropdownMenuItem(value: p, child: Text(p.label)),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          SwitchListTile(
-            secondary: const Icon(Icons.notes),
-            title: const Text('显示帖子内容'),
-            value: settings.showCardExcerpt,
-            onChanged: (v) {
-              settings.setShowCardExcerpt(v);
-              haptic();
-            },
-          ),
-          const Divider(height: 1),
-          SwitchListTile(
-            secondary: const Icon(Icons.event_available_outlined),
-            title: const Text('首页横幅'),
-            value: settings.showCheckinBanner,
-            onChanged: (v) {
-              settings.setShowCheckinBanner(v);
-              haptic();
-            },
-          ),
-        ],
+        ),
       ),
     );
   }
 
-  /// 设置卡片的大标题（每张卡一行）。
-  ///
-  /// 和「更新」那张卡的标题行同一套排版：图标 + 粗体文字，不加底色、
-  /// 不加描边，也不响应点击。
-  Widget _cardHeader(String title, IconData icon) {
-    return ListTile(
-      leading: Icon(icon),
-      title: Text(
-        title,
-        style: const TextStyle(fontWeight: FontWeight.bold),
-      ),
-    );
-  }
+  Widget _divider() => Container(width: 1, height: 32, color: Colors.black12);
 
-  Widget _buildOtherCard() {
-    final settings = context.watch<SettingsState>();
-    final auth = context.watch<AuthState>();
-
-    return Card(
+  Widget _stat(int value, String label) {
+    return Expanded(
       child: Column(
         children: [
-          _cardHeader('其他', Icons.more_horiz),
-          ListTile(
-            leading: const Icon(Icons.article_outlined),
-            title: const Text('运行日志'),
-            trailing: const Icon(Icons.chevron_right, size: 20),
-            onTap: () => Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => const LogsPage())),
-          ),
-          const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.app_settings_alt_outlined),
-            title: const Text('关于本应用'),
-            trailing: const Icon(Icons.chevron_right, size: 20),
-            onTap: () => Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => const AboutPage())),
-          ),
-          const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.verified_outlined),
-            title: const Text('开源许可'),
-            trailing: const Icon(Icons.chevron_right, size: 20),
-            onTap: () => showLicensePage(
-              context: context,
-              applicationName: AppConfig.siteName,
-              applicationVersion: AppConfig.appVersion,
-            ),
-          ),
-          if (auth.isLoggedIn) ...[
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.logout, color: Colors.red),
-              title: const Text('退出登录', style: TextStyle(color: Colors.red)),
-              onTap: () async {
-                await auth.logout();
-                setState(() => _me = null);
-              },
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  void _haptic() {
-    final settings = context.read<SettingsState>();
-    Haptics.play(
-      enabled: settings.hapticsEnabled,
-      level: settings.hapticsLevel,
-    );
-  }
-}
-
-/// 主题预设色块。从外观二级页搬来，随设置项一起平铺。
-class _PresetSwatch extends StatelessWidget {
-  const _PresetSwatch({
-    Key? key,
-    required this.settings,
-    required this.scheme,
-    required this.index,
-  }) : super(key: key);
-
-  final SettingsState settings;
-  final ColorScheme scheme;
-  final int index;
-
-  @override
-  Widget build(BuildContext context) {
-    final preset = kThemePresets[index];
-    final selected = settings.themePresetIndex == index;
-    return GestureDetector(
-      onTap: () {
-        settings.setThemePreset(index);
-        Haptics.play(
-            enabled: settings.hapticsEnabled, level: settings.hapticsLevel);
-      },
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: preset.primary,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: selected ? scheme.primary : Colors.transparent,
-                width: 2.5,
-              ),
-            ),
-            child: selected
-                ? const Icon(Icons.check, color: Colors.white, size: 20)
-                : null,
-          ),
-          const SizedBox(height: 6),
-          SizedBox(
-            width: 56,
-            child: Text(
-              preset.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 11,
-                color: selected ? scheme.primary : scheme.onSurfaceVariant,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-              ),
-            ),
-          ),
+          Text('$value',
+              style:
+                  const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 2),
+          Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey)),
         ],
       ),
     );

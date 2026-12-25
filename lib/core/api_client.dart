@@ -2,10 +2,12 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'config.dart';
 import 'logger.dart';
 import 'models.dart';
+import 'test_data.dart';
 
 /// API 异常，携带用户可读信息。
 class ApiException implements Exception {
@@ -37,9 +39,39 @@ class ApiClient {
 
   http.Client _client = http.Client();
 
+  /// 测试数据模式开启前的真实客户端，关闭时恢复。
+  http.Client? _savedClient;
+
+  bool _testDataMode = false;
+
+  /// 是否处于本地测试数据模式（不请求论坛）。
+  bool get testDataMode => _testDataMode;
+
+  /// 切换测试数据模式：开启后所有 API 请求交给本地测试数据响应。
+  void setTestDataMode(bool enabled) {
+    if (_testDataMode == enabled) return;
+    _testDataMode = enabled;
+    if (enabled) {
+      _savedClient = _client;
+      _client = MockClient((request) => TestData.instance.handle(request));
+      AppLogger.instance.i('api', '测试数据模式已开启，API 请求改走本地数据');
+    } else {
+      final saved = _savedClient;
+      _savedClient = null;
+      if (saved != null) _client = saved;
+      AppLogger.instance.i('api', '测试数据模式已关闭，恢复真实网络请求');
+    }
+  }
+
   /// 仅供测试替换底层 HTTP 客户端（不参与业务逻辑）。
   @visibleForTesting
-  set httpClient(http.Client client) => _client = client;
+  set httpClient(http.Client client) {
+    if (_testDataMode) {
+      _savedClient = client;
+    } else {
+      _client = client;
+    }
+  }
 
   String? _token;
 

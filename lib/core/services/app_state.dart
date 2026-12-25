@@ -50,8 +50,8 @@ class AuthState extends ChangeNotifier {
     _avatarUrl = prefs.getString(AppConfig.kAvatarUrl);
     _sessionCookie = prefs.getString(AppConfig.kSessionCookie);
     final csrf = prefs.getString(AppConfig.kCsrfToken);
-    _ignoredUserIds = (prefs.getStringList(AppConfig.kIgnoredUserIds) ?? [])
-        .toSet();
+    _ignoredUserIds =
+        (prefs.getStringList(AppConfig.kIgnoredUserIds) ?? []).toSet();
     ApiClient.instance.setToken(_token);
     ApiClient.instance.setSession(_sessionCookie, csrf);
     notifyListeners();
@@ -206,6 +206,12 @@ class SettingsState extends ChangeNotifier {
   CardTagPosition _cardTagPosition = CardTagPosition.bottomRight;
   bool _showCardExcerpt = true;
   bool _showCheckinBanner = true;
+  bool _devMode = false;
+  bool _testDataMode = false;
+  String _aiApiKey = '';
+  String _aiBaseUrl = AppConfig.defaultAiBaseUrl;
+  String _aiModel = AppConfig.defaultAiModel;
+  bool _aiStream = true;
   List<String> _recentSearches = [];
 
   ThemeMode get themeMode => _themeMode;
@@ -226,6 +232,28 @@ class SettingsState extends ChangeNotifier {
   CardTagPosition get cardTagPosition => _cardTagPosition;
   bool get showCardExcerpt => _showCardExcerpt;
   bool get showCheckinBanner => _showCheckinBanner;
+
+  /// 开发者模式（关于页连续点击应用图标 7 次开启）。
+  bool get devMode => _devMode;
+
+  /// 测试数据模式：使用本地测试数据，不请求论坛。
+  bool get testDataMode => _testDataMode;
+
+
+  /// AI 总结配置。
+  String get aiApiKey => _aiApiKey;
+  String get aiBaseUrl => _aiBaseUrl;
+  String get aiModel => _aiModel;
+
+  /// AI 总结是否以流式（逐字）方式输出。
+  bool get aiStream => _aiStream;
+
+  /// 是否已完成 AI 总结所需的最小配置。
+  bool get aiConfigured =>
+      _aiApiKey.trim().isNotEmpty &&
+      _aiBaseUrl.trim().isNotEmpty &&
+      _aiModel.trim().isNotEmpty;
+
   List<String> get recentSearches => List.unmodifiable(_recentSearches);
 
   Future<void> load() async {
@@ -260,8 +288,17 @@ class SettingsState extends ChangeNotifier {
       orElse: () => CardTagPosition.bottomRight,
     );
     _showCardExcerpt = prefs.getBool(AppConfig.kShowCardExcerpt) ?? true;
-    _showCheckinBanner =
-        prefs.getBool(AppConfig.kShowCheckinBanner) ?? true;
+    _showCheckinBanner = prefs.getBool(AppConfig.kShowCheckinBanner) ?? true;
+    _devMode = prefs.getBool(AppConfig.kDevMode) ?? false;
+    _testDataMode = prefs.getBool(AppConfig.kTestDataMode) ?? false;
+    _aiApiKey = prefs.getString(AppConfig.kAiApiKey) ?? '';
+    _aiBaseUrl =
+        prefs.getString(AppConfig.kAiBaseUrl) ?? AppConfig.defaultAiBaseUrl;
+    _aiModel = prefs.getString(AppConfig.kAiModel) ?? AppConfig.defaultAiModel;
+    _aiStream = prefs.getBool(AppConfig.kAiStream) ?? true;
+    if (_aiBaseUrl.trim().isEmpty) _aiBaseUrl = AppConfig.defaultAiBaseUrl;
+    if (_aiModel.trim().isEmpty) _aiModel = AppConfig.defaultAiModel;
+    ApiClient.instance.setTestDataMode(_testDataMode);
     _recentSearches = prefs.getStringList(AppConfig.kRecentSearches) ?? [];
     notifyListeners();
   }
@@ -356,6 +393,47 @@ class SettingsState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(AppConfig.kShowCheckinBanner, value);
+  }
+
+  Future<void> setDevMode(bool value) async {
+    _devMode = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConfig.kDevMode, value);
+  }
+
+  Future<void> setTestDataMode(bool value) async {
+    _testDataMode = value;
+    ApiClient.instance.setTestDataMode(value);
+    ForumService.instance.resetCachesForEnvChange();
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConfig.kTestDataMode, value);
+  }
+
+  /// 保存 AI 总结配置（API Key / Base URL / 模型）。
+  Future<void> setAiConfig({
+    required String apiKey,
+    required String baseUrl,
+    required String model,
+  }) async {
+    _aiApiKey = apiKey.trim();
+    _aiBaseUrl =
+        baseUrl.trim().isEmpty ? AppConfig.defaultAiBaseUrl : baseUrl.trim();
+    _aiModel = model.trim().isEmpty ? AppConfig.defaultAiModel : model.trim();
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(AppConfig.kAiApiKey, _aiApiKey);
+    await prefs.setString(AppConfig.kAiBaseUrl, _aiBaseUrl);
+    await prefs.setString(AppConfig.kAiModel, _aiModel);
+  }
+
+  /// 切换 AI 流式输出开关。
+  Future<void> setAiStream(bool value) async {
+    _aiStream = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConfig.kAiStream, value);
   }
 
   Future<void> addRecentSearch(String query) async {
