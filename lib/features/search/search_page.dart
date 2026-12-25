@@ -10,7 +10,9 @@ import '../tags/tag_discussions_page.dart';
 
 /// 搜索页：关键词检索 + 筛选（板块）+ 自定义排序 + 最近搜索 + 热门板块。
 class SearchPage extends StatefulWidget {
-  const SearchPage({Key? key}) : super(key: key);
+  const SearchPage({Key? key, this.onBack}) : super(key: key);
+
+  final VoidCallback? onBack;
 
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -153,6 +155,7 @@ class _SearchPageState extends State<SearchPage> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: widget.onBack == null ? null : BackButton(onPressed: widget.onBack),
         title: TextField(
           controller: _controller,
           autofocus: true,

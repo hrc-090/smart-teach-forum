@@ -9,11 +9,12 @@ import '../../core/services/update_checker.dart';
 import '../home/home_page.dart';
 import '../search/search_page.dart';
 import '../discussion/super_sticky_page.dart';
-import '../compose/compose_discussion_page.dart';
 import '../notifications/notifications_page.dart';
 import '../profile/profile_page.dart';
 import '../tags/tags_page.dart';
 import '../../core/logger.dart';
+
+enum _Panel { search, sticky }
 
 /// 应用主框架：自适应导航与各功能页。
 class MainShell extends StatefulWidget {
@@ -26,12 +27,14 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _index = 0;
 
-  static const _pages = [
-    HomePage(),
-    TagsPage(),
-    NotificationsPage(),
-    ProfilePage(),
-  ];
+  _Panel? _panel;
+
+  void _showPanel(_Panel? panel) {
+    FocusScope.of(context).unfocus();
+    setState(() => _panel = panel);
+  }
+
+  void _closePanel() => _showPanel(null);
 
   @override
   void initState() {
@@ -104,7 +107,11 @@ class _MainShellState extends State<MainShell> {
       // 切回首页时刷新横幅（签到状态 / 未读通知 / 每日一言）。
       BannerEvents.triggerRefresh();
     }
-    setState(() => _index = i);
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _panel = null;
+      _index = i;
+    });
   }
 
   @override
@@ -135,91 +142,134 @@ class _MainShellState extends State<MainShell> {
     return LayoutBuilder(builder: (context, bounds) {
       final width = bounds.maxWidth - media.padding.horizontal;
       final rail = width >= 600 || (width >= 480 && width > bounds.maxHeight);
-      final compact = bounds.maxHeight - media.padding.vertical < 380 ||
-          media.textScaleFactor > 1.3;
-      return Scaffold(
-        body: SafeArea(
-          top: false,
-          bottom: false,
-          child: Row(
-            children: [
-              // 用固定的 key 标识页面区域，旋转时保留右侧各页的 State。
-              if (rail) _buildWideRail(context, destinations, compact),
-              if (rail) const VerticalDivider(width: 1),
-              Expanded(
-                key: const ValueKey('main-pages'),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 980),
-                    child: IndexedStack(index: _index, children: _pages),
+      final compact = bounds.maxHeight - media.padding.vertical < 600 ||
+          media.textScaleFactor > 1.25;
+      return WillPopScope(
+        onWillPop: () async {
+          if (_panel == null) return true;
+          _closePanel();
+          return false;
+        },
+        child: Scaffold(
+          // 由各内容页的 Scaffold 适配键盘，避免侧栏被键盘压缩。
+          resizeToAvoidBottomInset: false,
+          body: SafeArea(
+            top: false,
+            bottom: false,
+            child: Row(
+              children: [
+                if (rail) _buildWideRail(context, destinations, compact),
+                if (rail) const VerticalDivider(width: 1),
+                Expanded(
+                  key: const ValueKey('main-pages'),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 980),
+                      child: IndexedStack(
+                        index: _panel == null ? _index : 4,
+                        children: [
+                          HomePage(hasRail: rail),
+                          const TagsPage(),
+                          const NotificationsPage(),
+                          const ProfilePage(),
+                          if (_panel == _Panel.search)
+                            SearchPage(onBack: _closePanel),
+                          if (_panel == _Panel.sticky)
+                            SuperStickyPage(onBack: _closePanel),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
+          ),
+          bottomNavigationBar: rail ? null : NavigationBar(
+            selectedIndex: _index,
+            onDestinationSelected: _selectTab,
+            destinations: destinations,
           ),
         ),
-        bottomNavigationBar: rail
-            ? null
-            : NavigationBar(
-                selectedIndex: _index,
-                onDestinationSelected: _selectTab,
-                destinations: destinations,
-              ),
       );
     });
   }
 
   Widget _buildWideRail(BuildContext context,
       List<NavigationDestination> destinations, bool compact) {
-    final width = compact ? 72.0 : 124.0;
-    Widget tool(IconData icon, String label, VoidCallback onTap) {
-      final child = IconButton(
-        tooltip: label,
-        onPressed: onTap,
-        icon: Icon(icon),
-      );
-      return compact
-          ? child
-          : Column(mainAxisSize: MainAxisSize.min, children: [
-              child,
-              Text(label, style: const TextStyle(fontSize: 11)),
-            ]);
-    }
-    return SizedBox(
-      width: width,
-      child: Column(
-        children: [
-          SizedBox(height: 8 + MediaQuery.of(context).padding.top),
-          tool(Icons.person_outline, '我的', () => _selectTab(3)),
-          const SizedBox(height: 4),
-          tool(Icons.search, '搜索', () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const SearchPage()))),
-          tool(Icons.push_pin_outlined, '超级置顶', () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const SuperStickyPage()))),
-          const Divider(indent: 12, endIndent: 12),
-          Expanded(
-            child: SingleChildScrollView(
-              child: NavigationRail(
-                selectedIndex: _index,
-                onDestinationSelected: _selectTab,
-                labelType: compact
-                    ? NavigationRailLabelType.none
-                    : NavigationRailLabelType.all,
-                destinations: destinations.map((d) => NavigationRailDestination(
-                  icon: d.icon,
-                  selectedIcon: d.selectedIcon ?? d.icon,
-                  label: Text(d.label),
-                )).toList(),
+    final scheme = Theme.of(context).colorScheme;
+    Widget item(Widget icon, String label, bool selected, VoidCallback action) {
+      final color = selected ? scheme.primary : scheme.onSurfaceVariant;
+      return Semantics(
+        button: true,
+        selected: selected,
+        child: Tooltip(
+          message: label,
+          child: Material(
+            color: selected ? scheme.primary.withOpacity(0.12) : Colors.transparent,
+            borderRadius: BorderRadius.circular(16),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: action,
+              child: SizedBox(
+                height: compact ? 48 : 68,
+                width: double.infinity,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconTheme(data: IconThemeData(color: color, size: 24), child: icon),
+                    if (!compact) ...[
+                      const SizedBox(height: 4),
+                      Text(label, style: TextStyle(color: color, fontSize: 12,
+                          fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
+                    ],
+                  ],
+                ),
               ),
             ),
           ),
-          const Divider(indent: 12, endIndent: 12),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: tool(Icons.edit, '发帖', () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const ComposeDiscussionPage()))),
+        ),
+      );
+    }
+
+    Widget destination(int i) {
+      final d = destinations[i];
+      final selected = _panel == null && _index == i;
+      return item(selected ? d.selectedIcon ?? d.icon : d.icon, d.label,
+          selected, () => _selectTab(i));
+    }
+
+    return Material(
+      color: scheme.surface,
+      child: SafeArea(
+        child: SizedBox(
+          width: compact ? 68 : 96,
+          child: Column(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  primary: false,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 52, child: HomeAvatar()),
+                      item(const Icon(Icons.search), '搜索', _panel == _Panel.search,
+                          () => _showPanel(_Panel.search)),
+                      item(const Icon(Icons.push_pin_outlined), '超级置顶',
+                          _panel == _Panel.sticky, () => _showPanel(_Panel.sticky)),
+                      const Divider(indent: 6, endIndent: 6),
+                      for (var i = 0; i < destinations.length; i++) destination(i),
+                    ],
+                  ),
+                ),
+              ),
+              const Divider(height: 1, indent: 12, endIndent: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: ComposeEntry(inRail: true, compact: compact),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

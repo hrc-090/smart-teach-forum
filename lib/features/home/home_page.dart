@@ -17,7 +17,9 @@ import '../search/search_page.dart';
 
 /// 首页：最新 / 最热 / 最近回复 讨论流。
 class HomePage extends StatefulWidget {
-  const HomePage({Key? key}) : super(key: key);
+  const HomePage({Key? key, this.hasRail = false}) : super(key: key);
+
+  final bool hasRail;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -27,63 +29,10 @@ class _HomePageState extends State<HomePage>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
 
-  /// 是否有未发布的发帖草稿。有就在「发帖」上方浮一条草稿条。
-  bool _hasComposeDraft = false;
-
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
-    _refreshDraft();
-  }
-
-  Future<void> _refreshDraft() async {
-    final has = await DraftStore.hasComposeDraft();
-    if (!mounted || has == _hasComposeDraft) return;
-    setState(() => _hasComposeDraft = has);
-  }
-
-  /// 打开发帖页；回来时刷新草稿条（可能发出去了，也可能刚存下草稿）。
-  Future<void> _openCompose() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const ComposeDiscussionPage()),
-    );
-    if (!mounted) return;
-    await _refreshDraft();
-  }
-
-  /// 长按草稿条：确认后删除。
-  Future<void> _confirmDeleteDraft() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除草稿？'),
-        content: const Text('删掉后这次发帖的内容就找不回来了。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('删除',
-                style: TextStyle(color: Color(0xFFE53935))),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    await DraftStore.clearComposeDraft();
-    if (!mounted) return;
-    setState(() => _hasComposeDraft = false);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // 草稿可能在别的页面被写或清（发帖页存盘、抽屉里清空），
-    // 每次回到首页都重新核一次。
-    _refreshDraft();
   }
 
   @override
@@ -101,15 +50,8 @@ class _HomePageState extends State<HomePage>
     // 上滑，也只会被标题栏盖住。
     final banner =
         settings.showCheckinBanner ? const CheckinBanner() : null;
-    final media = MediaQuery.of(context);
-    final inlineTabs = media.size.height < 500 &&
-        media.size.width - media.padding.horizontal >= 660 &&
-        media.textScaleFactor <= 1.2;
-    final railLayout = media.size.width >= 700 ||
-        (media.size.width >= 480 && media.size.width > media.size.height);
     final tabs = TabBar(
       controller: _tabController,
-      isScrollable: inlineTabs,
       tabs: const [
         Tab(text: '最新'),
         Tab(text: '最热'),
@@ -126,21 +68,13 @@ class _HomePageState extends State<HomePage>
             handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
             sliver: SliverAppBar(
               pinned: true,
-              // 顶部栏照社区 App 样式：左头像 + 中间圆角搜索框 + 右侧图标，
-              // 矮屏将分类放在搜索框旁，腾出一行阅读空间。
+              toolbarHeight: widget.hasRail ? 0 : kToolbarHeight,
+              automaticallyImplyLeading: false,
               leadingWidth: 64,
-              leading: railLayout ? null : const _TopAvatar(),
+              leading: widget.hasRail ? null : const HomeAvatar(),
               titleSpacing: 0,
-              title: railLayout
-                  ? const SizedBox.shrink()
-                  : inlineTabs
-                  ? Row(children: [
-                      const Expanded(child: _SearchField()),
-                      const SizedBox(width: 8),
-                      SizedBox(width: 244, child: tabs),
-                    ])
-                  : const _SearchField(),
-              actions: railLayout ? const [] : [
+              title: widget.hasRail ? null : const _SearchField(),
+              actions: widget.hasRail ? null : [
                 IconButton(
                   icon: const Icon(Icons.push_pin_outlined),
                   tooltip: '超级置顶',
@@ -154,7 +88,7 @@ class _HomePageState extends State<HomePage>
                   onPressed: () => showCheckinSheet(context),
                 ),
               ],
-              bottom: inlineTabs ? null : tabs,
+              bottom: tabs,
             ),
           ),
         ],
@@ -182,18 +116,7 @@ class _HomePageState extends State<HomePage>
           ],
         ),
       ),
-      // 发帖和草稿是同一个入口的两种状态，交给 DraftMorphFab 在
-      // 一个容器里形变，不要三元硬换（会直接跳变）。
-      floatingActionButton: DraftMorphFab(
-        hasDraft: _hasComposeDraft,
-        draftIcon: Icons.edit_note,
-        draftLabel: '发帖草稿',
-        normalIcon: Icons.edit,
-        normalLabel: '发帖',
-        isExtended: false,
-        onTap: _openCompose,
-        onLongPressDraft: _confirmDeleteDraft,
-      ),
+      floatingActionButton: widget.hasRail ? null : const ComposeEntry(),
     );
   }
 
@@ -209,8 +132,8 @@ class _HomePageState extends State<HomePage>
 }
 
 /// 顶部左侧的头像：登录后点头像进「我的」页，未登录进登录页。
-class _TopAvatar extends StatelessWidget {
-  const _TopAvatar();
+class HomeAvatar extends StatelessWidget {
+  const HomeAvatar({Key? key}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -289,6 +212,116 @@ class _SearchField extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 两种布局共用发帖、恢复草稿和长按删除逻辑。
+class ComposeEntry extends StatefulWidget {
+  const ComposeEntry({Key? key, this.inRail = false, this.compact = false})
+      : super(key: key);
+
+  final bool inRail;
+  final bool compact;
+
+  @override
+  State<ComposeEntry> createState() => _ComposeEntryState();
+}
+
+class _ComposeEntryState extends State<ComposeEntry> {
+  /// 是否有未发布的发帖草稿。有就在「发帖」上方浮一条草稿条。
+  bool _hasComposeDraft = false;
+
+  Future<void> _refreshDraft() async {
+    final has = await DraftStore.hasComposeDraft();
+    if (!mounted || has == _hasComposeDraft) return;
+    setState(() => _hasComposeDraft = has);
+  }
+
+  /// 打开发帖页；回来时刷新草稿条（可能发出去了，也可能刚存下草稿）。
+  Future<void> _openCompose() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const ComposeDiscussionPage()),
+    );
+    if (!mounted) return;
+    await _refreshDraft();
+  }
+
+  /// 长按草稿条：确认后删除。
+  Future<void> _confirmDeleteDraft() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除草稿？'),
+        content: const Text('删掉后这次发帖的内容就找不回来了。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('删除',
+                style: TextStyle(color: Color(0xFFE53935))),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await DraftStore.clearComposeDraft();
+    if (!mounted) return;
+    setState(() => _hasComposeDraft = false);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 草稿可能在别的页面被写或清（发帖页存盘、抽屉里清空），
+    // 每次回到首页都重新核一次。
+    _refreshDraft();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.inRail) {
+      final scheme = Theme.of(context).colorScheme;
+      final label = _hasComposeDraft ? '发帖草稿' : '发帖';
+      return Tooltip(
+        message: _hasComposeDraft ? '发帖草稿（长按删除）' : label,
+        child: Material(
+          color: scheme.primary,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: _openCompose,
+            onLongPress: _hasComposeDraft ? _confirmDeleteDraft : null,
+            child: SizedBox(
+              width: widget.compact ? 48 : 74,
+              height: widget.compact ? 48 : 64,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(_hasComposeDraft ? Icons.edit_note : Icons.edit,
+                      color: scheme.onPrimary),
+                  if (!widget.compact)
+                    Text(label, style: TextStyle(
+                        fontSize: 12, color: scheme.onPrimary)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return DraftMorphFab(
+      hasDraft: _hasComposeDraft,
+      draftIcon: Icons.edit_note,
+      draftLabel: '发帖草稿',
+      normalIcon: Icons.edit,
+      normalLabel: '发帖',
+      isExtended: false,
+      onTap: _openCompose,
+      onLongPressDraft: _confirmDeleteDraft,
     );
   }
 }

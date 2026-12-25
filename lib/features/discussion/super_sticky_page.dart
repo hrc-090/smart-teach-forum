@@ -17,7 +17,9 @@ import '../../core/logger.dart';
 /// 这里使用 sticky 扩展提供的 `is:stickiest` 搜索，服务端直接返回
 /// 全部超级置顶帖，并支持继续分页。
 class SuperStickyPage extends StatefulWidget {
-  const SuperStickyPage({Key? key}) : super(key: key);
+  const SuperStickyPage({Key? key, this.onBack}) : super(key: key);
+
+  final VoidCallback? onBack;
 
   @override
   State<SuperStickyPage> createState() => _SuperStickyPageState();
@@ -104,7 +106,10 @@ class _SuperStickyPageState extends State<SuperStickyPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('超级置顶')),
+      appBar: AppBar(
+        leading: widget.onBack == null ? null : BackButton(onPressed: widget.onBack),
+        title: const Text('超级置顶'),
+      ),
       body: _buildBody(),
     );
   }
