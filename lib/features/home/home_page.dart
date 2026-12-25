@@ -105,6 +105,8 @@ class _HomePageState extends State<HomePage>
     final inlineTabs = media.size.height < 500 &&
         media.size.width - media.padding.horizontal >= 660 &&
         media.textScaleFactor <= 1.2;
+    final railLayout = media.size.width >= 700 ||
+        (media.size.width >= 480 && media.size.width > media.size.height);
     final tabs = TabBar(
       controller: _tabController,
       isScrollable: inlineTabs,
@@ -127,16 +129,18 @@ class _HomePageState extends State<HomePage>
               // 顶部栏照社区 App 样式：左头像 + 中间圆角搜索框 + 右侧图标，
               // 矮屏将分类放在搜索框旁，腾出一行阅读空间。
               leadingWidth: 64,
-              leading: const _TopAvatar(),
+              leading: railLayout ? null : const _TopAvatar(),
               titleSpacing: 0,
-              title: inlineTabs
+              title: railLayout
+                  ? const SizedBox.shrink()
+                  : inlineTabs
                   ? Row(children: [
                       const Expanded(child: _SearchField()),
                       const SizedBox(width: 8),
                       SizedBox(width: 244, child: tabs),
                     ])
                   : const _SearchField(),
-              actions: [
+              actions: railLayout ? const [] : [
                 IconButton(
                   icon: const Icon(Icons.push_pin_outlined),
                   tooltip: '超级置顶',

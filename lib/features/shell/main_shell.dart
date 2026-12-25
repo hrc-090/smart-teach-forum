@@ -7,6 +7,9 @@ import '../../core/services/app_state.dart';
 import '../../core/services/banner_events.dart';
 import '../../core/services/update_checker.dart';
 import '../home/home_page.dart';
+import '../search/search_page.dart';
+import '../discussion/super_sticky_page.dart';
+import '../compose/compose_discussion_page.dart';
 import '../notifications/notifications_page.dart';
 import '../profile/profile_page.dart';
 import '../tags/tags_page.dart';
@@ -141,33 +144,7 @@ class _MainShellState extends State<MainShell> {
           child: Row(
             children: [
               // 用固定的 key 标识页面区域，旋转时保留右侧各页的 State。
-              if (rail)
-                SingleChildScrollView(
-                  primary: false,
-                  child: SizedBox(
-                    height: bounds.maxHeight
-                        .clamp((compact ? 304.0 : 380.0) + media.padding.vertical,
-                            double.infinity)
-                        .toDouble(),
-                    child: NavigationRail(
-                      selectedIndex: _index,
-                      onDestinationSelected: _selectTab,
-                      labelType: compact
-                          ? NavigationRailLabelType.none
-                          : NavigationRailLabelType.all,
-                      destinations: destinations.map((d) {
-                        Widget icon(Widget child) => compact
-                            ? Tooltip(message: d.label, child: child)
-                            : child;
-                        return NavigationRailDestination(
-                          icon: icon(d.icon),
-                          selectedIcon: icon(d.selectedIcon ?? d.icon),
-                          label: Text(d.label),
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                ),
+              if (rail) _buildWideRail(context, destinations, compact),
               if (rail) const VerticalDivider(width: 1),
               Expanded(
                 key: const ValueKey('main-pages'),
@@ -190,5 +167,60 @@ class _MainShellState extends State<MainShell> {
               ),
       );
     });
+  }
+
+  Widget _buildWideRail(BuildContext context,
+      List<NavigationDestination> destinations, bool compact) {
+    final width = compact ? 72.0 : 124.0;
+    Widget tool(IconData icon, String label, VoidCallback onTap) {
+      final child = IconButton(
+        tooltip: label,
+        onPressed: onTap,
+        icon: Icon(icon),
+      );
+      return compact
+          ? child
+          : Column(mainAxisSize: MainAxisSize.min, children: [
+              child,
+              Text(label, style: const TextStyle(fontSize: 11)),
+            ]);
+    }
+    return SizedBox(
+      width: width,
+      child: Column(
+        children: [
+          SizedBox(height: 8 + MediaQuery.of(context).padding.top),
+          tool(Icons.person_outline, '我的', () => _selectTab(3)),
+          const SizedBox(height: 4),
+          tool(Icons.search, '搜索', () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const SearchPage()))),
+          tool(Icons.push_pin_outlined, '超级置顶', () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const SuperStickyPage()))),
+          const Divider(indent: 12, endIndent: 12),
+          Expanded(
+            child: SingleChildScrollView(
+              child: NavigationRail(
+                selectedIndex: _index,
+                onDestinationSelected: _selectTab,
+                labelType: compact
+                    ? NavigationRailLabelType.none
+                    : NavigationRailLabelType.all,
+                destinations: destinations.map((d) => NavigationRailDestination(
+                  icon: d.icon,
+                  selectedIcon: d.selectedIcon ?? d.icon,
+                  label: Text(d.label),
+                )).toList(),
+              ),
+            ),
+          ),
+          const Divider(indent: 12, endIndent: 12),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: tool(Icons.edit, '发帖', () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const ComposeDiscussionPage()))),
+          ),
+        ],
+      ),
+    );
   }
 }
