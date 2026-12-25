@@ -275,11 +275,10 @@ class _CheckinBannerState extends State<CheckinBanner> {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 450),
       curve: Curves.easeOutCubic,
-      margin: EdgeInsets.fromLTRB(
-          expanded ? 12 : 16, expanded ? 8 : 12, expanded ? 12 : 16, 0),
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       decoration: BoxDecoration(
         color: expanded ? scheme.primary : AppTokens.soft(scheme.primary, 0.10),
-        borderRadius: BorderRadius.circular(expanded ? AppTokens.radiusLg : 12),
+        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
       ),
       // 圆环要溢出到卡片边界之外再被裁掉，才能与圆角严丝合缝。
       clipBehavior: Clip.antiAlias,

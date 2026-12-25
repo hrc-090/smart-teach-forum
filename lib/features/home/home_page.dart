@@ -105,7 +105,17 @@ class _HomePageState extends State<HomePage>
       // 标题栏与三个 Tab 固定在顶部：往下翻时只有列表（含顶部横幅）向上
       // 滚走，不再是整段头部折叠。NestedScrollView 让三个 Tab 共用同一段
       // 固定头部，切换 Tab 时位置不会跳。
-      body: NestedScrollView(
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 600;
+          final contentWidth = wide
+              ? constraints.maxWidth.clamp(600.0, 980.0).toDouble()
+              : constraints.maxWidth;
+          return Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              width: contentWidth,
+              child: NestedScrollView(
         headerSliverBuilder: (context, innerScrolled) => [
           SliverOverlapAbsorber(
             handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
@@ -169,6 +179,10 @@ class _HomePageState extends State<HomePage>
                 )),
           ],
         ),
+              ),
+            ),
+          );
+        },
       ),
       // 发帖和草稿是同一个入口的两种状态，交给 DraftMorphFab 在
       // 一个容器里形变，不要三元硬换（会直接跳变）。
