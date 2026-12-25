@@ -283,9 +283,9 @@ class _UserPageState extends State<UserPage>
               sliver: SliverAppBar(
                 pinned: true,
                 expandedHeight: 440,
-                elevation: innerBoxIsScrolled ? 4 : 0,
-                // 折叠与展开都用主题色，保持视觉一致（沿用改动前的表现）。
-                backgroundColor: scheme.primary,
+                // 与展开时的页头底色一致，避免上滑后标题和标签对比度降低。
+                elevation: 0,
+                backgroundColor: scheme.surface,
                 foregroundColor: onHeader,
                 title: AnimatedOpacity(
                   opacity: innerBoxIsScrolled ? 1 : 0,
@@ -334,23 +334,13 @@ class _UserPageState extends State<UserPage>
                 bottom: TabBar(
                   controller: _tab,
                   isScrollable: true,
-                  // 展开和收起压的底色不一样，必须分开取色：
-                  // - 展开：标签栏落在头图底部的留白区，那里是
-                  //   `_buildHeaderBackground` 的 ColoredBox(surface)，
-                  //   浅色主题下接近白色，所以要用 onSurface；
-                  //   这里原来写死 Colors.white，在浅色模式就是白底白字。
-                  // - 收起：顶栏底色是 primary（见上面的 backgroundColor），
-                  //   用 onPrimary。
-                  labelColor: _tabColor(innerBoxIsScrolled, scheme),
-                  unselectedLabelColor:
-                      _tabColor(innerBoxIsScrolled, scheme).withOpacity(0.7),
-                  // 必须用 indicator 而不是 indicatorColor：主题里的
-                  // TabBarTheme.indicator 优先级更高，会把它整个盖掉
-                  // （见 tabs.dart 的 _indicator：先取 widget.indicator，
-                  // 再取 tabBarTheme.indicator，最后才用 indicatorColor）。
+                  // 所有标签与标题同色，仅用字重和下划线区分选中项。
+                  labelColor: onHeader,
+                  unselectedLabelColor: onHeader,
+                  unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w400),
                   indicator: UnderlineTabIndicator(
                     borderSide: BorderSide(
-                      color: _tabColor(innerBoxIsScrolled, scheme),
+                      color: onHeader,
                       width: 2,
                     ),
                   ),
@@ -582,10 +572,6 @@ class _UserPageState extends State<UserPage>
       ),
     );
   }
-
-  /// 标签栏前景色。展开时压在头图底部的 surface 留白上，收起时压在 primary 顶栏上。
-  Color _tabColor(bool collapsed, ColorScheme scheme) =>
-      collapsed ? scheme.onPrimary : scheme.onSurface;
 
   Widget _followButton() {
     final scheme = Theme.of(context).colorScheme;
