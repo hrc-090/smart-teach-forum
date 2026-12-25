@@ -12,11 +12,13 @@ import '../core/services/banner_events.dart';
 import '../core/services/daily_quote_service.dart';
 import '../core/services/forum_service.dart';
 import '../core/logger.dart';
+import '../features/auth/web_login_page.dart';
+import '../features/checkin/checkin_sheet.dart';
 import '../features/notifications/notifications_page.dart';
 
 /// 首页横幅：签到 + 未读通知提醒 + 每日一言。
 ///
-/// 三种状态共用卡片，操作区按可用宽度在右侧或下方排列。
+/// 各状态共用待签到卡片，操作区按可用宽度在右侧或下方排列。
 class CheckinBanner extends StatefulWidget {
   const CheckinBanner({Key? key}) : super(key: key);
 
@@ -240,44 +242,35 @@ class _CheckinBannerState extends State<CheckinBanner> {
     final name = (auth.displayName?.isNotEmpty ?? false)
         ? auth.displayName!
         : (auth.username ?? '朋友');
-    final checked = '今日已签到 · 连续 $days 天';
-    final heading = pending ? '${_greeting()}，$name'
-        : quote != null ? '每日一言' : checked;
-    final icon = pending ? Icons.event_available_outlined
-        : quote != null ? Icons.format_quote_rounded : Icons.check_circle_outline;
+    final heading = '${_greeting()}，${user == null ? "朋友" : name}';
+    final subtitle = user == null
+        ? '登录后即可每日签到'
+        : pending
+            ? '连续签到 $days 天'
+            : '今日已签到 · 连续 $days 天';
     final details = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(heading,
-            maxLines: pending ? 1 : 2,
+            maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: scheme.onPrimary, fontSize: 16,
+            style: TextStyle(color: scheme.onSurface, fontSize: 16,
                 fontWeight: FontWeight.w700)),
-        if (pending || quote != null) ...[
-          const SizedBox(height: 4),
-          Text(pending ? '连续签到 $days 天' : quote!.text,
-              style: TextStyle(color: scheme.onPrimary, fontSize: 14, height: 1.4)),
-        ],
-        if (quote != null && quote.source.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Text('— ${quote.source}',
-              style: TextStyle(color: scheme.onPrimary.withOpacity(0.78), fontSize: 12)),
-        ],
-        if (quote != null && user != null) ...[
-          const SizedBox(height: 6),
-          Text(checked,
-              style: TextStyle(color: scheme.onPrimary.withOpacity(0.84), fontSize: 12)),
-        ],
+        const SizedBox(height: 4),
+        Text(subtitle,
+            style: TextStyle(color: scheme.onSurface, fontSize: 14, height: 1.4)),
       ],
     );
+    final action = _actionButton(scheme, user);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
       child: Material(
-        color: scheme.primary,
+        color: Color.alphaBlend(scheme.primary.withOpacity(0.08), scheme.surface),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+          side: BorderSide(color: scheme.primary.withOpacity(0.16)),
         ),
         clipBehavior: Clip.antiAlias,
         child: LayoutBuilder(builder: (context, bounds) {
@@ -298,8 +291,9 @@ class _CheckinBannerState extends State<CheckinBanner> {
                         padding: const EdgeInsets.only(top: 8),
                         child: CircleAvatar(
                           radius: 18,
-                          backgroundColor: scheme.onPrimary.withOpacity(0.16),
-                          child: Icon(icon, size: 21, color: scheme.onPrimary),
+                          backgroundColor: scheme.primary.withOpacity(0.12),
+                          child: Icon(Icons.event_available_outlined,
+                              size: 21, color: scheme.primary),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -310,42 +304,70 @@ class _CheckinBannerState extends State<CheckinBanner> {
                         child: details,
                       ),
                     ),
-                    if (pending && inline)
+                    if (inline)
                       Padding(
                         padding: const EdgeInsets.only(left: 12, top: 6),
-                        child: _checkButton(scheme),
+                        child: action,
                       ),
                     IconButton(
                       tooltip: '关闭',
                       icon: const Icon(Icons.close_rounded, size: 19),
-                      color: scheme.onPrimary.withOpacity(0.78),
+                      color: scheme.onSurfaceVariant,
                       onPressed: _dismiss,
                     ),
                   ],
                 ),
               ),
-              if (pending && !inline)
+              if (!inline)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-                  child: _checkButton(scheme),
+                  child: action,
+                ),
+              if (unread || quote != null)
+                Divider(height: 1, indent: 14, endIndent: 14,
+                    color: scheme.primary.withOpacity(0.16)),
+              if (quote != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.format_quote_rounded, size: 18, color: scheme.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('每日一言', style: TextStyle(
+                                color: scheme.primary, fontSize: 13,
+                                fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 4),
+                            Text(quote.text, style: TextStyle(
+                                color: scheme.onSurface, fontSize: 14, height: 1.4)),
+                            if (quote.source.isNotEmpty)
+                              Text('— ${quote.source}', style: TextStyle(
+                                  color: scheme.onSurfaceVariant, fontSize: 12)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               if (unread) ...[
-                Divider(height: 1, indent: 14, endIndent: 14,
-                    color: scheme.onPrimary.withOpacity(0.18)),
                 InkWell(
                   onTap: _openNotifications,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                     child: Row(children: [
                       Icon(Icons.notifications_active_outlined,
-                          size: 18, color: scheme.onPrimary),
+                          size: 18, color: scheme.primary),
                       const SizedBox(width: 8),
                       Expanded(child: Text('有 $_unread 条未读通知',
-                          style: TextStyle(color: scheme.onPrimary, fontSize: 13))),
+                          style: TextStyle(color: scheme.onSurface, fontSize: 13))),
                       if (showIcon)
-                        Text('去查看', style: TextStyle(color: scheme.onPrimary,
+                        Text('去查看', style: TextStyle(color: scheme.primary,
                             fontWeight: FontWeight.w600, fontSize: 13)),
-                      Icon(Icons.chevron_right, size: 18, color: scheme.onPrimary),
+                      Icon(Icons.chevron_right, size: 18, color: scheme.primary),
                     ]),
                   ),
                 ),
@@ -357,17 +379,30 @@ class _CheckinBannerState extends State<CheckinBanner> {
     );
   }
 
-  Widget _checkButton(ColorScheme scheme) {
+  Widget _actionButton(ColorScheme scheme, ForumUser? user) {
+    final String label;
+    final VoidCallback? onTap;
+    if (user == null) {
+      label = '去登录';
+      onTap = () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const WebLoginPage()));
+    } else if (user.canCheckin) {
+      label = _checking ? '签到中…' : '签到领积分 +5';
+      onTap = _checking ? null : _checkIn;
+    } else {
+      label = '签到详情';
+      onTap = () => showCheckinSheet(context);
+    }
     return ElevatedButton(
-      onPressed: _checking ? null : _checkIn,
+      onPressed: onTap,
       style: ElevatedButton.styleFrom(
-        primary: scheme.onPrimary,
-        onPrimary: scheme.primary,
+        primary: scheme.primary,
+        onPrimary: scheme.onPrimary,
         minimumSize: const Size(96, 42),
         elevation: 0,
         shape: const StadiumBorder(),
       ),
-      child: Text(_checking ? '签到中…' : '签到领积分 +5',
+      child: Text(label,
           textAlign: TextAlign.center,
           style: const TextStyle(fontWeight: FontWeight.w600)),
     );

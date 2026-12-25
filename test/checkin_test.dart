@@ -13,8 +13,8 @@ import 'package:smart_teach_client/core/services/forum_service.dart';
 import 'package:smart_teach_client/widgets/checkin_banner.dart';
 
 /// Flarum 的 `/api` 把当前用户放在 `data.attributes.actor`，不是
-/// `data.relationships.actor`。这组测试锁住这个结构，以及横幅的两种形态。
-Map<String, dynamic> _forum({bool? canCheckin, int continuous = 0}) {
+/// `data.relationships.actor`。这组测试锁住这个结构，以及横幅的不同状态。
+Map<String, dynamic> _forum({bool? canCheckin, int continuous = 0, int unread = 0}) {
   final attrs = <String, dynamic>{
     'title': '智教联盟论坛',
     'allowCheckIn': true,
@@ -27,6 +27,7 @@ Map<String, dynamic> _forum({bool? canCheckin, int continuous = 0}) {
         'username': 'hurui',
         'displayName': 'hurui',
         'canCheckin': canCheckin,
+        'unreadNotificationCount': unread,
         'canCheckinContinuous': true,
         'totalContinuousCheckIn': continuous,
       },
@@ -151,7 +152,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('签到后：收缩成一行「今日已签到」，不再消失', (tester) async {
+  testWidgets('签到后：保留「今日已签到」，不再消失', (tester) async {
     ApiClient.instance.httpClient = MockClient(
       (request) async => _json(_forum(canCheckin: false, continuous: 4)),
     );
@@ -218,4 +219,40 @@ void main() {
     expect(find.byType(CheckinBanner), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final state in ['待签到', '未读通知', '已签到', '游客']) {
+    testWidgets('$state 使用统一的签到卡片和操作区', (tester) async {
+      final guest = state == '游客';
+      final pending = state == '待签到';
+      final unread = state == '未读通知';
+      final cache = <String, Object>{
+        AppConfig.kDailyQuoteDate: _today(),
+        AppConfig.kDailyQuoteText: '测试一言',
+      };
+      ApiClient.instance.httpClient = MockClient((request) async =>
+          _json(_forum(canCheckin: pending, continuous: 3, unread: unread ? 2 : 0)));
+      final AuthState auth;
+      if (guest) {
+        SharedPreferences.setMockInitialValues(cache);
+        auth = AuthState();
+        await auth.load();
+      } else {
+        auth = await _auth(extra: cache);
+      }
+      await _pumpBanner(tester, auth);
+      final label = guest ? '去登录' : pending ? '签到领积分 +5' : '签到详情';
+      expect(find.byIcon(Icons.event_available_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.close_rounded), findsOneWidget);
+      expect(find.text(label), findsOneWidget);
+      expect(find.text('有 2 条未读通知'), unread ? findsOneWidget : findsNothing);
+      expect(find.text('测试一言'), pending || unread ? findsNothing : findsOneWidget);
+      final icon = find.byIcon(Icons.event_available_outlined);
+      expect(tester.getTopLeft(find.text(label)).dy, greaterThan(tester.getBottomLeft(icon).dy));
+      tester.binding.window.physicalSizeTestValue = const Size(844, 390);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.getTopLeft(find.text(label)).dx, greaterThan(420));
+      expect(tester.takeException(), isNull);
+    });
+  }
 }
