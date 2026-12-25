@@ -10,6 +10,7 @@ import 'package:flutter_html/flutter_html.dart'
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../core/config.dart';
 import '../core/image_saver.dart';
 import '../core/services/forum_service.dart';
 import '../core/services/github_repo_service.dart';
@@ -2567,7 +2568,7 @@ int _listDepth(dynamic element) {
 /// 只给列表中的普通外链使用行内卡片；站内跳转、图片、嵌入与特殊链接除外。
 bool _isListPreviewLink(StyledElement tree, String href) {
   if (_listDepth(tree.element) == 0 || !href.startsWith('http')) return false;
-  if (href.toLowerCase().contains('forum.smart-teach.cn')) return false;
+  if (AppConfig.isForumLink(href)) return false;
   if (RegExp(r'\.(png|jpe?g|gif|webp|bmp|avif|svg)(\?|#|$)',
           caseSensitive: false)
       .hasMatch(href)) {

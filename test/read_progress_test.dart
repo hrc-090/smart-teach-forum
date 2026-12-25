@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_teach_client/core/api_client.dart';
+import 'package:smart_teach_client/core/config.dart';
 import 'package:smart_teach_client/core/models.dart';
 import 'package:smart_teach_client/core/services/app_state.dart';
 import 'package:smart_teach_client/core/services/forum_service.dart';
@@ -189,6 +190,7 @@ void main() {
 
     testWidgets('本地没记录时用服务端的 lastReadPostNumber 恢复位置', (tester) async {
       SharedPreferences.setMockInitialValues({
+        AppConfig.kAuthOrigin: AppConfig.baseUrl,
         'auth_token': 't',
         'auth_user_id': '7',
         'auth_username': 'hurui',
@@ -225,6 +227,7 @@ void main() {
 
     testWidgets('登录后滚动会把进度 PATCH 给服务端，且只增不减', (tester) async {
       SharedPreferences.setMockInitialValues({
+        AppConfig.kAuthOrigin: AppConfig.baseUrl,
         'auth_token': 't',
         'auth_user_id': '7',
         'auth_username': 'hurui',

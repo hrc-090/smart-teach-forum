@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ui' show Color;
 
+import 'config.dart';
 import 'follow_level.dart';
 import 'text_format.dart';
 import 'utils.dart';
@@ -466,12 +467,10 @@ class Discussion {
     return s;
   }
 
-  String get shareUrl =>
-      (attributes['shareUrl'] ?? '${_docUrl()}/d/$id').toString();
-
-  String _docUrl() {
-    // 从 links 或 baseUrl 推导，这里直接用站点配置。
-    return 'https://forum.smart-teach.cn';
+  String get shareUrl {
+    final url = attributes['shareUrl']?.toString() ?? '';
+    if (url.isEmpty) return '${AppConfig.baseUrl}/d/$id';
+    return AppConfig.migrateForumUrl(url);
   }
 
   ForumUser? get author {

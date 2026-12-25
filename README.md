@@ -1,9 +1,11 @@
 # 智教联盟论坛 · Android 第三方客户端
 
-基于 **Flutter** 的智教联盟论坛（[forum.smart-teach.cn](https://forum.smart-teach.cn)）第三方安卓客户端。
+基于 **Flutter** 的智教联盟论坛（[stcn.tjhzzc.cn](https://stcn.tjhzzc.cn)）第三方安卓客户端。
 论坛底层是 **Flarum**，本项目直接调用其公开的 **Flarum JSON:API**，实现**原生渲染**（非 WebView 套壳）。
 
 > 免责声明：本项目为学习与交流用途的第三方客户端，非官方应用，与智教联盟论坛官方无关。请遵守论坛社区规范使用。
+
+升级到新域名后，请重新登录一次。旧域名的登录凭据不会发送到新站，草稿和阅读进度保留。
 
 ## 功能特性
 

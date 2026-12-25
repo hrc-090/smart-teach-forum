@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_teach_client/core/api_client.dart';
+import 'package:smart_teach_client/core/config.dart';
 import 'package:smart_teach_client/core/services/app_state.dart';
 import 'package:smart_teach_client/features/home/home_page.dart';
 import 'package:smart_teach_client/widgets/checkin_banner.dart';
@@ -73,6 +74,7 @@ void main() {
     addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
 
     SharedPreferences.setMockInitialValues({
+      AppConfig.kAuthOrigin: AppConfig.baseUrl,
       'auth_token': 't',
       'auth_user_id': '7',
       'auth_username': 'hurui',

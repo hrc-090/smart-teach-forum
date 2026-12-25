@@ -98,8 +98,11 @@ class ApiClient {
 
   /// 拼接查询参数（Flarum 使用 page[offset] 这类带方括号的 key，需要保留）。
   static Uri _uri(String path, Map<String, String>? query) {
-    var url = path.startsWith('http') ? path : '${AppConfig.apiUrl}$path';
+    final url = path.startsWith('http') ? path : '${AppConfig.apiUrl}$path';
     final uri = Uri.parse(url);
+    if (!AppConfig.isForumOrigin(uri)) {
+      throw ApiException('请求地址不属于当前论坛');
+    }
     if (query == null || query.isEmpty) return uri;
     return uri.replace(queryParameters: {
       ...uri.queryParameters,

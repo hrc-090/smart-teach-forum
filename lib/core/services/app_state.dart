@@ -38,6 +38,11 @@ class AuthState extends ChangeNotifier {
     // 「旧 Cookie + 新 Token」的错配组合，所有写操作都会 csrf_token_mismatch。
     ApiClient.instance.onSessionRefreshed = _persistRefreshedSession;
     final prefs = await SharedPreferences.getInstance();
+    // 旧版本没有记录登录来源，不能把旧域名的凭据带到新站。
+    if (prefs.getString(AppConfig.kAuthOrigin) != AppConfig.baseUrl) {
+      await _clearSavedLogin(prefs);
+      await prefs.setString(AppConfig.kAuthOrigin, AppConfig.baseUrl);
+    }
     _token = prefs.getString(AppConfig.kToken);
     _userId = prefs.getString(AppConfig.kUserId);
     _username = prefs.getString(AppConfig.kUsername);
@@ -131,6 +136,16 @@ class AuthState extends ChangeNotifier {
     }
   }
 
+  Future<void> _clearSavedLogin(SharedPreferences prefs) async {
+    await prefs.remove(AppConfig.kToken);
+    await prefs.remove(AppConfig.kUserId);
+    await prefs.remove(AppConfig.kUsername);
+    await prefs.remove(AppConfig.kDisplayName);
+    await prefs.remove(AppConfig.kAvatarUrl);
+    await prefs.remove(AppConfig.kSessionCookie);
+    await prefs.remove(AppConfig.kCsrfToken);
+  }
+
   Future<void> logout() async {
     ApiClient.instance.logout();
     _token = null;
@@ -140,13 +155,7 @@ class AuthState extends ChangeNotifier {
     _avatarUrl = null;
     _sessionCookie = null;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(AppConfig.kToken);
-    await prefs.remove(AppConfig.kUserId);
-    await prefs.remove(AppConfig.kUsername);
-    await prefs.remove(AppConfig.kDisplayName);
-    await prefs.remove(AppConfig.kAvatarUrl);
-    await prefs.remove(AppConfig.kSessionCookie);
-    await prefs.remove(AppConfig.kCsrfToken);
+    await _clearSavedLogin(prefs);
     await prefs.remove(AppConfig.kIgnoredUserIds);
     _ignoredUserIds = {};
     notifyListeners();

@@ -118,7 +118,8 @@ class _WebLoginPageState extends State<WebLoginPage> {
       return;
     }
 
-    if (!url.startsWith(AppConfig.baseUrl)) return;
+    final uri = Uri.tryParse(url);
+    if (uri == null || !AppConfig.isForumOrigin(uri)) return;
     if (_attempts >= 10) return;
 
     _checking = true;

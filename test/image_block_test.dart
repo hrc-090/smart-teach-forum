@@ -15,7 +15,8 @@ void main() {
 
       expect(images.length, 1);
       expect(images.first.image!.url,
-          'https://forum.smart-teach.cn/assets/files/a.png');
+          'https://stcn.tjhzzc.cn/assets/files/a.png');
+      expect(images.first.image!.href, images.first.image!.url);
       // 图片前后的文字段落仍然保留
       expect(blocks.where((b) => b.isHtml).length, 1);
       // 图片所在的空 <p> 不能留下一个空 HTML 块（那正是「图片下方空白」的来源）

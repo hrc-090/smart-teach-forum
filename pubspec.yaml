@@ -1,5 +1,5 @@
 name: smart_teach_client
-description: 智教联盟论坛（forum.smart-teach.cn）第三方安卓客户端，基于 Flutter 原生渲染 Flarum API。
+description: 智教联盟论坛（stcn.tjhzzc.cn）第三方安卓客户端，基于 Flutter 原生渲染 Flarum API。
 
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.

@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_teach_client/core/api_client.dart';
+import 'package:smart_teach_client/core/config.dart';
 import 'package:smart_teach_client/core/services/app_state.dart';
 import 'package:smart_teach_client/features/discussion/discussion_page.dart';
 
@@ -99,6 +100,7 @@ void main() {
 
     // 模拟「上次读到第 30 楼」，页面上来就停在中段，存在更早楼层。
     SharedPreferences.setMockInitialValues({
+      AppConfig.kAuthOrigin: AppConfig.baseUrl,
       'auth_token': 't',
       'auth_user_id': '7',
       'auth_username': 'hurui',

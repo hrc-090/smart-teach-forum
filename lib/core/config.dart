@@ -3,10 +3,40 @@ class AppConfig {
   AppConfig._();
 
   /// 论坛基础地址
-  static const String baseUrl = 'https://forum.smart-teach.cn';
+  static const String forumHost = 'stcn.tjhzzc.cn';
+  static const String baseUrl = 'https://$forumHost';
+  static const String legacyHost = 'forum.smart-teach.cn';
+
+  /// 新旧站点的公开链接都可在客户端内打开。
+  static bool _isForumUri(Uri uri) =>
+      (uri.scheme == 'http' || uri.scheme == 'https') &&
+      (uri.host == forumHost || uri.host == legacyHost) &&
+      uri.userInfo.isEmpty &&
+      !uri.hasPort;
+
+  static bool isForumLink(String url) {
+    final uri = Uri.tryParse(url);
+    return uri != null && _isForumUri(uri);
+  }
+
+  /// 登录回调与携带凭据的请求仅接受当前 HTTPS 站点。
+  static bool isForumOrigin(Uri uri) =>
+      uri.scheme == 'https' &&
+      uri.host == forumHost &&
+      uri.port == 443 &&
+      uri.userInfo.isEmpty;
+
+  /// 迁移帖子、头像和附件地址，保留路径、查询和锚点。
+  static String migrateForumUrl(String url) {
+    if (url.startsWith('/') && !url.startsWith('//')) return '$baseUrl$url';
+    final absolute = url.startsWith('//') ? 'https:$url' : url;
+    final uri = Uri.tryParse(absolute);
+    if (uri == null || !_isForumUri(uri) || isForumOrigin(uri)) return absolute;
+    return uri.replace(scheme: 'https', host: forumHost).toString();
+  }
 
   /// Flarum JSON:API 地址
-  static const String apiUrl = 'https://forum.smart-teach.cn/api';
+  static const String apiUrl = '$baseUrl/api';
 
   /// 论坛名称
   static const String siteName = '智教联盟论坛';
@@ -30,6 +60,7 @@ class AppConfig {
   static const int pageSize = 20;
 
   /// 本地存储键
+  static const String kAuthOrigin = 'auth_origin';
   static const String kToken = 'auth_token';
   static const String kUserId = 'auth_user_id';
   static const String kUsername = 'auth_username';

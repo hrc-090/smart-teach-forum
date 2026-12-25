@@ -20,6 +20,10 @@ final RegExp _reCloudBtn =
 final RegExp _reCiteOpen = RegExp(r'<cite\b', caseSensitive: false);
 final RegExp _reCiteClose = RegExp(r'</cite>', caseSensitive: false);
 final RegExp _reInput = RegExp(r'<input\b[^>]*>', caseSensitive: false);
+final RegExp _reContentUrl = RegExp(
+  r'''(\s(?:data-lazy-src|data-src|src|href)\s*=\s*)(["'])((?:https?://|/)[^"']*)\2''',
+  caseSensitive: false,
+);
 
 // ---- 网盘卡片（imeepo 云盘扩展）----
 // 扩展有兩種输出形态，必须都认，否则其中一种会原样吐成「| 密码 + 空链接」：
@@ -649,12 +653,13 @@ Color colorFromHex(String? hex, {Color fallback = const Color(0xFF26A03D)}) {
   return fallback;
 }
 
-/// 处理头像相对路径。
+/// 处理头像、封面和图片预览中的相对路径与历史域名。
 String resolveAssetUrl(String? url) {
   if (url == null || url.isEmpty) return '';
-  if (url.startsWith('http://') || url.startsWith('https://')) return url;
-  if (url.startsWith('//')) return 'https:$url';
-  return '${AppConfig.baseUrl}$url';
+  if (url.startsWith('/') || Uri.tryParse(url)?.hasScheme == true) {
+    return AppConfig.migrateForumUrl(url);
+  }
+  return '${AppConfig.baseUrl}/$url';
 }
 
 /// 生成网盘卡片的占位节点（两种扩展形态共用）。
@@ -1519,7 +1524,7 @@ List<String> _linkPreviewUrls(String paragraph) {
     if (href.isEmpty) continue;
     final url = href.replaceAll('&amp;', '&');
     final lower = url.toLowerCase();
-    if (lower.contains('forum.smart-teach.cn')) continue;
+    if (AppConfig.isForumLink(url)) continue;
     if (_reImageExt.hasMatch(lower)) continue;
     if (urls.contains(url)) continue;
     urls.add(url);
@@ -1624,17 +1629,12 @@ String resolveHtmlAssets(String html) {
   // 5) GitHub 仓库链接（github-embed 扩展）→ 块级仓库卡占位节点。
   out = _extractGithubEmbeds(out);
 
-  // 6) 相对路径资源转绝对路径（图片懒加载属性 + 普通 src）。
-  out = out
-      .replaceAllMapped(
-        RegExp(r'(data-lazy-src|data-src|src)="(/[^"]+)"',
-            caseSensitive: false),
-        (m) => '${m.group(1)}="${AppConfig.baseUrl}${m.group(2)}"',
-      )
-      .replaceAllMapped(
-        RegExp(r'href="(/[^"]+)"', caseSensitive: false),
-        (m) => 'href="${AppConfig.baseUrl}${m.group(1)}"',
-      );
+  // 6) 图片、懒加载资源和正文链接统一使用当前论坛地址。
+  out = out.replaceAllMapped(_reContentUrl, (m) {
+    final quote = m.group(2)!;
+    final url = AppConfig.migrateForumUrl(m.group(3)!);
+    return '${m.group(1)}$quote$url$quote';
+  });
 
   // 7) 含图片的段落 → 「文字段 + 块级图片占位」（必须放在路径转换之后，
   //    占位节点里存绝对地址）。

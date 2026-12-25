@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_teach_client/core/api_client.dart';
+import 'package:smart_teach_client/core/config.dart';
 import 'package:smart_teach_client/core/services/app_state.dart';
 import 'package:smart_teach_client/core/services/forum_service.dart';
 import 'package:smart_teach_client/widgets/checkin_banner.dart';
@@ -51,6 +52,7 @@ http.Response _json(Map<String, dynamic> body) => http.Response.bytes(
 
 Future<AuthState> _auth({Map<String, Object> extra = const {}}) async {
   SharedPreferences.setMockInitialValues(<String, Object>{
+    AppConfig.kAuthOrigin: AppConfig.baseUrl,
     'auth_token': 't',
     'auth_user_id': '7',
     'auth_username': 'hurui',
