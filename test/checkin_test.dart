@@ -241,17 +241,23 @@ void main() {
       }
       await _pumpBanner(tester, auth);
       final label = guest ? '去登录' : pending ? '签到领积分 +5' : '签到详情';
-      expect(find.byIcon(Icons.event_available_outlined), findsOneWidget);
+      final card = find.descendant(
+        of: find.byType(CheckinBanner),
+        matching: find.byType(AnimatedContainer),
+      ).first;
+      final decoration = tester.widget<AnimatedContainer>(card).decoration as BoxDecoration;
+      expect(decoration.color, Theme.of(tester.element(card)).colorScheme.primary);
+      expect(decoration.borderRadius, BorderRadius.circular(16));
       expect(find.byIcon(Icons.close_rounded), findsOneWidget);
       expect(find.text(label), findsOneWidget);
       expect(find.text('有 2 条未读通知'), unread ? findsOneWidget : findsNothing);
       expect(find.text('测试一言'), pending || unread ? findsNothing : findsOneWidget);
-      final icon = find.byIcon(Icons.event_available_outlined);
-      expect(tester.getTopLeft(find.text(label)).dy, greaterThan(tester.getBottomLeft(icon).dy));
+      final button = find.byWidgetPredicate((w) => w is ElevatedButton);
+      expect(tester.getTopLeft(button).dx, closeTo(30, 1));
       tester.binding.window.physicalSizeTestValue = const Size(844, 390);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(tester.getTopLeft(find.text(label)).dx, greaterThan(420));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.getTopLeft(button).dx, closeTo(30, 1));
       expect(tester.takeException(), isNull);
     });
   }
