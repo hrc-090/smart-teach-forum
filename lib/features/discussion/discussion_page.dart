@@ -831,13 +831,17 @@ class _DiscussionPageState extends State<DiscussionPage> {
     final initialFloor = _currentFloor > 0 ? _currentFloor.clamp(1, total) : 1;
     showModalBottomSheet<void>(
       context: context,
-      builder: (_) => _QuickJumpSheet(
-        total: total,
-        initialFloor: initialFloor,
-        yearMonthFor: (floor) => _yearMonth(_postForFloor(floor)?.createdAt),
-        onJump: (floor) => _jumpTo(floor),
-        onEarliest: () => _jumpTo(1),
-        onLatest: () => _jumpTo(total),
+      isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      builder: (_) => SingleChildScrollView(
+        child: _QuickJumpSheet(
+          total: total,
+          initialFloor: initialFloor,
+          yearMonthFor: (floor) => _yearMonth(_postForFloor(floor)?.createdAt),
+          onJump: _jumpTo,
+          onEarliest: () => _jumpTo(1),
+          onLatest: () => _jumpTo(total),
+        ),
       ),
     );
   }
@@ -1445,7 +1449,16 @@ class _DiscussionPageState extends State<DiscussionPage> {
         onTap: () => _openReply(),
         onLongPressDraft: _confirmDeleteDraft,
       ),
-      body: _buildBody(),
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 840),
+            child: _buildBody(),
+          ),
+        ),
+      ),
     );
   }
 

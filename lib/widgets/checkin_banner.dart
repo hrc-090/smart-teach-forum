@@ -16,12 +16,7 @@ import '../features/notifications/notifications_page.dart';
 
 /// 首页横幅：签到 + 未读通知提醒 + 每日一言。
 ///
-/// 状态流转：
-/// - 已登录且今日未签到：大号渐变签到卡；有未读通知时在下方追加提醒；
-/// - 已签到但有未读通知：紧凑状态条，显示连续天数与未读通知入口；
-/// - 已签到且通知全部已读：显示每日一言（接口按天缓存）；
-/// - 未登录：直接显示每日一言，横幅仍有内容；
-/// - 右上角叉可当天关闭，次日自动恢复。
+/// 三种状态共用卡片，操作区按可用宽度在右侧或下方排列。
 class CheckinBanner extends StatefulWidget {
   const CheckinBanner({Key? key}) : super(key: key);
 
@@ -30,16 +25,6 @@ class CheckinBanner extends StatefulWidget {
 }
 
 class _CheckinBannerState extends State<CheckinBanner> {
-  /// 右上角装饰圆环的直径与描边。
-  static const double _ringSize = 118;
-  static const double _ringStroke = 15;
-
-  /// 圆环圆心正对卡片右上角点。
-  static const double _ringInset = -_ringSize / 2;
-
-  /// 关闭叉距右上角的内距。
-  static const double _closeInset = 6;
-
   ForumUser? _user;
   bool _loading = true;
   bool _checking = false;
@@ -233,380 +218,158 @@ class _CheckinBannerState extends State<CheckinBanner> {
     }
     _lastLoggedIn = logged;
 
-    final scheme = Theme.of(context).colorScheme;
     final user = _user;
-    final canCheckin = logged && user != null && user.canCheckin;
-    final checkedIn = logged && user != null && !user.canCheckin;
-    final showQuote = !logged || (checkedIn && _unread == 0);
-
-    Widget? content;
-    var expanded = false;
-    if (!_loading) {
-      if (canCheckin) {
-        expanded = true;
-        content = _buildExpanded(
-          context,
-          auth,
-          scheme,
-          user.totalContinuousCheckIn,
-        );
-      } else if (checkedIn && _unread > 0) {
-        content = _buildCompact(scheme, user.totalContinuousCheckIn);
-      } else if (showQuote && _quote != null) {
-        content = _buildQuote(scheme, user, logged && checkedIn);
-      }
-    }
-
-    final visible = !_dismissed && content != null;
-
+    final visible = !_dismissed && !_loading &&
+        (logged ? user != null : _quote != null);
     return AnimatedSize(
-      duration: const Duration(milliseconds: 450),
+      duration: const Duration(milliseconds: 250),
       curve: Curves.easeOutCubic,
       alignment: Alignment.topCenter,
       child: visible
-          ? _wrapCard(context, content, expanded: expanded)
+          ? _card(auth, logged ? user : null)
           : const SizedBox(width: double.infinity, height: 0),
     );
   }
 
-  Widget _wrapCard(BuildContext context, Widget child,
-      {required bool expanded}) {
+  Widget _card(AuthState auth, ForumUser? user) {
     final scheme = Theme.of(context).colorScheme;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 450),
-      curve: Curves.easeOutCubic,
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      decoration: BoxDecoration(
-        color: expanded ? scheme.primary : AppTokens.soft(scheme.primary, 0.10),
-        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-      ),
-      // 圆环要溢出到卡片边界之外再被裁掉，才能与圆角严丝合缝。
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        fit: StackFit.passthrough,
-        children: [
-          child,
-          Positioned(
-            right: _closeInset,
-            top: _closeInset,
-            child: _closeButton(expanded ? scheme.onPrimary : scheme.primary),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 右上角关闭按钮：横幅是可选的提示，得让用户能自己收起来。
-  Widget _closeButton(Color color) {
-    return InkResponse(
-      onTap: _dismiss,
-      radius: 18,
-      child: Tooltip(
-        message: '关闭',
-        child: Padding(
-          padding: const EdgeInsets.all(5),
-          child: Icon(
-            Icons.close_rounded,
-            size: 16,
-            color: color.withOpacity(0.8),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 已签到 + 未读通知：紧凑状态条。
-  Widget _buildCompact(ColorScheme scheme, int continuous) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.check_circle, size: 18, color: scheme.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '今日已签到 · 连续 $continuous 天',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: scheme.primary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 26),
-            ],
-          ),
-          const SizedBox(height: 8),
-          InkWell(
-            onTap: _openNotifications,
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  Icon(Icons.notifications_active_outlined,
-                      size: 15, color: scheme.primary),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      '有 $_unread 条未读通知',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: scheme.onSurface,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    '去查看',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: scheme.primary,
-                    ),
-                  ),
-                  Icon(Icons.chevron_right, size: 16, color: scheme.primary),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 已签到且通知全部已读 / 未登录：每日一言卡片。
-  Widget _buildQuote(ColorScheme scheme, ForumUser? user, bool checkedIn) {
-    final quote = _quote!;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.format_quote_rounded, size: 18, color: scheme.primary),
-              const SizedBox(width: 6),
-              Text(
-                '每日一言',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: scheme.primary,
-                ),
-              ),
-              const SizedBox(width: 26),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            quote.text,
-            style: TextStyle(
-              fontSize: 14,
-              height: 1.5,
-              fontWeight: FontWeight.w600,
-              color: scheme.onSurface,
-            ),
-          ),
-          if (quote.source.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Text(
-                '— ${quote.source}',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-          ],
-          if (checkedIn && user != null) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(Icons.check_circle_outline,
-                    size: 13, color: scheme.onSurfaceVariant),
-                const SizedBox(width: 4),
-                Text(
-                  '今日已签到 · 连续 ${user.totalContinuousCheckIn} 天',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildExpanded(BuildContext context, AuthState auth,
-      ColorScheme scheme, int continuous) {
-    final onPrimary = scheme.onPrimary;
+    final pending = user?.canCheckin ?? false;
+    final unread = user != null && _unread > 0;
+    final quote = pending || unread ? null : _quote;
+    final days = user?.totalContinuousCheckIn ?? 0;
     final name = (auth.displayName?.isNotEmpty ?? false)
         ? auth.displayName!
         : (auth.username ?? '朋友');
-
-    return Stack(
-      // 圆环保留溢出，交给外层卡片按圆角裁剪。
-      clipBehavior: Clip.none,
-      fit: StackFit.passthrough,
+    final checked = '今日已签到 · 连续 $days 天';
+    final heading = pending ? '${_greeting()}，$name'
+        : quote != null ? '每日一言' : checked;
+    final icon = pending ? Icons.event_available_outlined
+        : quote != null ? Icons.format_quote_rounded : Icons.check_circle_outline;
+    final details = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 右上角装饰圆环：外沿越过边界后被卡片圆角裁剪，只在角上留一段弧。
-        Positioned(
-          right: _ringInset,
-          top: _ringInset,
-          child: Container(
-            width: _ringSize,
-            height: _ringSize,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: onPrimary.withOpacity(0.16),
-                width: _ringStroke,
-              ),
-            ),
-          ),
+        Text(heading,
+            maxLines: pending ? 1 : 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: scheme.onSurface, fontSize: 16,
+                fontWeight: FontWeight.w700)),
+        if (pending || quote != null) ...[
+          const SizedBox(height: 4),
+          Text(pending ? '连续签到 $days 天' : quote!.text,
+              style: TextStyle(color: scheme.onSurface, fontSize: 14, height: 1.4)),
+        ],
+        if (quote != null && quote.source.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text('— ${quote.source}',
+              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
+        ],
+        if (quote != null && user != null) ...[
+          const SizedBox(height: 6),
+          Text(checked, style: TextStyle(color: scheme.primary, fontSize: 12)),
+        ],
+      ],
+    );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      child: Material(
+        color: Color.alphaBlend(scheme.primary.withOpacity(0.08), scheme.surface),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+          side: BorderSide(color: scheme.primary.withOpacity(0.16)),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-          child: Column(
+        clipBehavior: Clip.antiAlias,
+        child: LayoutBuilder(builder: (context, bounds) {
+          final scale = MediaQuery.of(context).textScaleFactor;
+          final inline = bounds.maxWidth >= 460 * scale.clamp(1.0, 2.0);
+          final showIcon = bounds.maxWidth >= 260 && scale <= 1.6;
+          return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Text(
-                    '${_greeting()}，',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: onPrimary,
-                    ),
-                  ),
-                  Flexible(
-                    child: Text(
-                      '$name 👋',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: onPrimary,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (showIcon) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: CircleAvatar(
+                          radius: 18,
+                          backgroundColor: scheme.primary.withOpacity(0.12),
+                          child: Icon(icon, size: 21, color: scheme.primary),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: details,
                       ),
                     ),
-                  ),
-                  // 右上角已被叉按钮占用，留等宽占位避免长名字压到叉上。
-                  const SizedBox(width: 26),
-                ],
-              ),
-              const SizedBox(height: 7),
-              Text(
-                '连续签到 $continuous 天 · 今日可领 +5 积分',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: onPrimary.withOpacity(0.88),
+                    if (pending && inline)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 12, top: 6),
+                        child: _checkButton(scheme),
+                      ),
+                    IconButton(
+                      tooltip: '关闭',
+                      icon: const Icon(Icons.close_rounded, size: 19),
+                      color: scheme.onSurfaceVariant,
+                      onPressed: _dismiss,
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 14),
-              SizedBox(
-                height: 34,
-                child: ElevatedButton.icon(
-                  onPressed: _checking ? null : _checkIn,
-                  icon: _checking
-                      ? SizedBox(
-                          width: 15,
-                          height: 15,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: scheme.primary,
-                          ),
-                        )
-                      : Icon(Icons.event_available,
-                          size: 16, color: scheme.primary),
-                  label: Text(
-                    _checking ? '签到中…' : '签到领积分 +5',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: scheme.primary,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    primary: onPrimary,
-                    onPrimary: scheme.primary,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppTokens.radiusPill),
-                    ),
-                  ).copyWith(
-                    // 签到中的禁用态默认是半透明灰底，压在主题色卡片上
-                    // 对比度很低；显式保持浅色底 + 主题色文字。
-                    backgroundColor: MaterialStateProperty.resolveWith<Color>(
-                      (states) {
-                        if (states.contains(MaterialState.disabled)) {
-                          return onPrimary.withOpacity(0.88);
-                        }
-                        return onPrimary;
-                      },
-                    ),
-                    foregroundColor: MaterialStateProperty.all(scheme.primary),
-                  ),
+              if (pending && !inline)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                  child: _checkButton(scheme),
                 ),
-              ),
-              if (_unread > 0) ...[
-                const SizedBox(height: 10),
+              if (unread) ...[
+                Divider(height: 1, indent: 14, endIndent: 14,
+                    color: scheme.primary.withOpacity(0.16)),
                 InkWell(
                   onTap: _openNotifications,
-                  borderRadius: BorderRadius.circular(10),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: onPrimary.withOpacity(0.16),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.notifications_active_outlined,
-                            size: 15, color: onPrimary),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            '有 $_unread 条未读通知',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: onPrimary,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '去查看',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: onPrimary.withOpacity(0.9),
-                          ),
-                        ),
-                        Icon(Icons.chevron_right,
-                            size: 16, color: onPrimary.withOpacity(0.9)),
-                      ],
-                    ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    child: Row(children: [
+                      Icon(Icons.notifications_active_outlined,
+                          size: 18, color: scheme.primary),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text('有 $_unread 条未读通知',
+                          style: TextStyle(color: scheme.onSurface, fontSize: 13))),
+                      if (showIcon)
+                        Text('去查看', style: TextStyle(color: scheme.primary,
+                            fontWeight: FontWeight.w600, fontSize: 13)),
+                      Icon(Icons.chevron_right, size: 18, color: scheme.primary),
+                    ]),
                   ),
                 ),
               ],
             ],
-          ),
-        ),
-      ],
+          );
+        }),
+      ),
+    );
+  }
+
+  Widget _checkButton(ColorScheme scheme) {
+    return ElevatedButton(
+      onPressed: _checking ? null : _checkIn,
+      style: ElevatedButton.styleFrom(
+        primary: scheme.primary,
+        onPrimary: scheme.onPrimary,
+        minimumSize: const Size(96, 42),
+        elevation: 0,
+        shape: const StadiumBorder(),
+      ),
+      child: Text(_checking ? '签到中…' : '签到领积分 +5',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontWeight: FontWeight.w600)),
     );
   }
 }

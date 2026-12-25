@@ -12,7 +12,7 @@ import '../profile/profile_page.dart';
 import '../tags/tags_page.dart';
 import '../../core/logger.dart';
 
-/// 应用主框架：底部导航 + 各功能页。
+/// 应用主框架：自适应导航与各功能页。
 class MainShell extends StatefulWidget {
   const MainShell({Key? key}) : super(key: key);
 
@@ -107,44 +107,88 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     const destinations = [
-      NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: '首页'),
-      NavigationDestination(icon: Icon(Icons.grid_view_outlined), selectedIcon: Icon(Icons.grid_view), label: '板块'),
-      NavigationDestination(icon: Icon(Icons.notifications_outlined), selectedIcon: Icon(Icons.notifications), label: '通知'),
-      NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: '我的'),
+      NavigationDestination(
+        icon: Icon(Icons.home_outlined),
+        selectedIcon: Icon(Icons.home),
+        label: '首页',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.grid_view_outlined),
+        selectedIcon: Icon(Icons.grid_view),
+        label: '板块',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.notifications_outlined),
+        selectedIcon: Icon(Icons.notifications),
+        label: '通知',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.person_outline),
+        selectedIcon: Icon(Icons.person),
+        label: '我的',
+      ),
     ];
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final tablet = constraints.maxWidth >= 700;
-        return Scaffold(
-          body: tablet
-              ? Row(
-                  children: [
-                    NavigationRail(
+    final media = MediaQuery.of(context);
+    return LayoutBuilder(builder: (context, bounds) {
+      final width = bounds.maxWidth - media.padding.horizontal;
+      final rail = width >= 600 || (width >= 480 && width > bounds.maxHeight);
+      final compact = bounds.maxHeight - media.padding.vertical < 380 ||
+          media.textScaleFactor > 1.3;
+      return Scaffold(
+        body: SafeArea(
+          top: false,
+          bottom: false,
+          child: Row(
+            children: [
+              // 用固定的 key 标识页面区域，旋转时保留右侧各页的 State。
+              if (rail)
+                SingleChildScrollView(
+                  primary: false,
+                  child: SizedBox(
+                    height: bounds.maxHeight
+                        .clamp((compact ? 304.0 : 380.0) + media.padding.vertical,
+                            double.infinity)
+                        .toDouble(),
+                    child: NavigationRail(
                       selectedIndex: _index,
                       onDestinationSelected: _selectTab,
-                      labelType: NavigationRailLabelType.all,
-                      destinations: destinations
-                          .map((d) => NavigationRailDestination(
-                                icon: d.icon,
-                                selectedIcon: d.selectedIcon,
-                                label: Text(d.label),
-                              ))
-                          .toList(),
+                      labelType: compact
+                          ? NavigationRailLabelType.none
+                          : NavigationRailLabelType.all,
+                      destinations: destinations.map((d) {
+                        Widget icon(Widget child) => compact
+                            ? Tooltip(message: d.label, child: child)
+                            : child;
+                        return NavigationRailDestination(
+                          icon: icon(d.icon),
+                          selectedIcon: icon(d.selectedIcon ?? d.icon),
+                          label: Text(d.label),
+                        );
+                      }).toList(),
                     ),
-                    const VerticalDivider(width: 1),
-                    Expanded(child: IndexedStack(index: _index, children: _pages)),
-                  ],
-                )
-              : IndexedStack(index: _index, children: _pages),
-          bottomNavigationBar: tablet
-              ? null
-              : NavigationBar(
-                  selectedIndex: _index,
-                  onDestinationSelected: _selectTab,
-                  destinations: destinations,
+                  ),
                 ),
-        );
-      },
-    );
+              if (rail) const VerticalDivider(width: 1),
+              Expanded(
+                key: const ValueKey('main-pages'),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 980),
+                    child: IndexedStack(index: _index, children: _pages),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        bottomNavigationBar: rail
+            ? null
+            : NavigationBar(
+                selectedIndex: _index,
+                onDestinationSelected: _selectTab,
+                destinations: destinations,
+              ),
+      );
+    });
   }
 }

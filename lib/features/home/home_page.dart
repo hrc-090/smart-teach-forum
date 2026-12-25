@@ -101,32 +101,41 @@ class _HomePageState extends State<HomePage>
     // 上滑，也只会被标题栏盖住。
     final banner =
         settings.showCheckinBanner ? const CheckinBanner() : null;
+    final media = MediaQuery.of(context);
+    final inlineTabs = media.size.height < 500 &&
+        media.size.width - media.padding.horizontal >= 660 &&
+        media.textScaleFactor <= 1.2;
+    final tabs = TabBar(
+      controller: _tabController,
+      isScrollable: inlineTabs,
+      tabs: const [
+        Tab(text: '最新'),
+        Tab(text: '最热'),
+        Tab(text: '最近回复'),
+      ],
+    );
     return Scaffold(
       // 标题栏与三个 Tab 固定在顶部：往下翻时只有列表（含顶部横幅）向上
       // 滚走，不再是整段头部折叠。NestedScrollView 让三个 Tab 共用同一段
       // 固定头部，切换 Tab 时位置不会跳。
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final wide = constraints.maxWidth >= 600;
-          final contentWidth = wide
-              ? constraints.maxWidth.clamp(600.0, 980.0).toDouble()
-              : constraints.maxWidth;
-          return Align(
-            alignment: Alignment.topCenter,
-            child: SizedBox(
-              width: contentWidth,
-              child: NestedScrollView(
+      body: NestedScrollView(
         headerSliverBuilder: (context, innerScrolled) => [
           SliverOverlapAbsorber(
             handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
             sliver: SliverAppBar(
               pinned: true,
               // 顶部栏照社区 App 样式：左头像 + 中间圆角搜索框 + 右侧图标，
-              // 三个 Tab 放在搜索框正下方。
+              // 矮屏将分类放在搜索框旁，腾出一行阅读空间。
               leadingWidth: 64,
               leading: const _TopAvatar(),
               titleSpacing: 0,
-              title: const _SearchField(),
+              title: inlineTabs
+                  ? Row(children: [
+                      const Expanded(child: _SearchField()),
+                      const SizedBox(width: 8),
+                      SizedBox(width: 244, child: tabs),
+                    ])
+                  : const _SearchField(),
               actions: [
                 IconButton(
                   icon: const Icon(Icons.push_pin_outlined),
@@ -141,18 +150,7 @@ class _HomePageState extends State<HomePage>
                   onPressed: () => showCheckinSheet(context),
                 ),
               ],
-              bottom: PreferredSize(
-                // 搜索框和 TabBar 之间不留额外间距，TabBar 直接贴住搜索框。
-                preferredSize: const Size.fromHeight(kTextTabBarHeight),
-                child: TabBar(
-                  controller: _tabController,
-                  tabs: const [
-                    Tab(text: '最新'),
-                    Tab(text: '最热'),
-                    Tab(text: '最近回复'),
-                  ],
-                ),
-              ),
+              bottom: inlineTabs ? null : tabs,
             ),
           ),
         ],
@@ -179,10 +177,6 @@ class _HomePageState extends State<HomePage>
                 )),
           ],
         ),
-              ),
-            ),
-          );
-        },
       ),
       // 发帖和草稿是同一个入口的两种状态，交给 DraftMorphFab 在
       // 一个容器里形变，不要三元硬换（会直接跳变）。

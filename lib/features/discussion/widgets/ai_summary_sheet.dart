@@ -48,6 +48,7 @@ Future<void> showAiSummarySheet(
       showModalBottomSheet<void>(
         context: navigator.context,
         isScrollControlled: true,
+        constraints: const BoxConstraints(maxWidth: 760),
         backgroundColor: Colors.transparent,
         builder: (_) => AiSummarySheet(title: title, content: content),
       );
@@ -58,6 +59,7 @@ Future<void> showAiSummarySheet(
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    constraints: const BoxConstraints(maxWidth: 760),
     backgroundColor: Colors.transparent,
     builder: (_) => AiSummarySheet(title: title, content: content),
   );
