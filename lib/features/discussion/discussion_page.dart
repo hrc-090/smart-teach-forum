@@ -188,8 +188,10 @@ class _DiscussionPageState extends State<DiscussionPage> {
 
   int get _totalFloors {
     final d = _discussion;
-    if (d != null && d.lastPostNumber > 0) return d.lastPostNumber;
-    return _maxNumber;
+    // 个别讨论的元数据会滞后于 /posts 列表。已加载楼层是真实可见内容，
+    // 快速跳转不能把它截断在过期的 lastPostNumber 上。
+    final metadataTotal = d?.lastPostNumber ?? 0;
+    return metadataTotal > _maxNumber ? metadataTotal : _maxNumber;
   }
 
   List<int> get _sortedNumbers {

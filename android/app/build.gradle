@@ -44,7 +44,8 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId "com.smartteach.smart_teach_client"
+        // 自编译版本使用独立包名，可与原版或之前的自编译包并存安装。
+        applicationId "com.hrc090.smartteach.forum.custom"
         // You can update the following values to match your application needs.
         // For more information, see: https://docs.flutter.dev/deployment/android#reviewing-the-build-configuration.
         minSdkVersion 19
