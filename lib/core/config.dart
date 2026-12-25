@@ -104,8 +104,7 @@ class AppConfig {
   /// 本地浏览历史（打开过的帖子，JSON 数组）。
   static const String kBrowseHistory = 'browse_history';
 
-  /// 每日一言缓存（按日期只请求一次）。
-  static const String kDailyQuoteDate = 'daily_quote_date';
+  /// 每日一言缓存（网络失败时使用）。
   static const String kDailyQuoteText = 'daily_quote_text';
   static const String kDailyQuoteSource = 'daily_quote_source';
 

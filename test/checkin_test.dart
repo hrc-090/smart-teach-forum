@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import 'package:smart_teach_client/core/api_client.dart';
 import 'package:smart_teach_client/core/config.dart';
 import 'package:smart_teach_client/core/services/app_state.dart';
 import 'package:smart_teach_client/core/services/forum_service.dart';
+import 'package:smart_teach_client/core/services/daily_quote_service.dart';
 import 'package:smart_teach_client/widgets/checkin_banner.dart';
 
 /// Flarum 的 `/api` 把当前用户放在 `data.attributes.actor`，不是
@@ -226,7 +228,6 @@ void main() {
       final pending = state == '待签到';
       final unread = state == '未读通知';
       final cache = <String, Object>{
-        AppConfig.kDailyQuoteDate: _today(),
         AppConfig.kDailyQuoteText: '测试一言',
       };
       ApiClient.instance.httpClient = MockClient((request) async =>
@@ -261,4 +262,28 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('再次进入首页后只展示最新请求的一言', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final auth = AuthState();
+    await auth.load();
+    final slow = Completer<DailyQuote>();
+    Future<void> show(Future<DailyQuote> quote) async {
+      await tester.pumpWidget(ChangeNotifierProvider<AuthState>.value(
+        value: auth,
+        child: MaterialApp(home: Scaffold(body: CheckinBanner(quote: quote))),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    await show(Future.value(const DailyQuote(text: '第一句')));
+    expect(find.text('第一句'), findsOneWidget);
+    await show(slow.future);
+    expect(find.text('第一句'), findsOneWidget);
+    await show(Future.value(const DailyQuote(text: '最新一句')));
+    slow.complete(const DailyQuote(text: '过期结果'));
+    await tester.pumpAndSettle();
+    expect(find.text('最新一句'), findsOneWidget);
+    expect(find.text('过期结果'), findsNothing);
+  });
 }

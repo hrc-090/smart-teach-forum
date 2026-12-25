@@ -14,6 +14,8 @@ import '../profile/profile_page.dart';
 import '../tags/tags_page.dart';
 import '../../core/logger.dart';
 
+final homeRouteObserver = RouteObserver<PageRoute<dynamic>>();
+
 enum _Panel { search, sticky }
 
 /// 应用主框架：自适应导航与各功能页。
@@ -24,14 +26,39 @@ class MainShell extends StatefulWidget {
   State<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends State<MainShell> {
+class _MainShellState extends State<MainShell> with RouteAware, WidgetsBindingObserver {
+  int _visit = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute<dynamic>) homeRouteObserver.subscribe(this, route);
+  }
+
+  @override
+  void didPopNext() {
+    if (_index == 0 && _panel == null) setState(() => _visit++);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      didPopNext();
+    }
+  }
+
   int _index = 0;
 
   _Panel? _panel;
 
   void _showPanel(_Panel? panel) {
     FocusScope.of(context).unfocus();
-    setState(() => _panel = panel);
+    setState(() {
+      if (panel == null && _index == 0) _visit++;
+      _panel = panel;
+    });
   }
 
   void _closePanel() => _showPanel(null);
@@ -39,6 +66,7 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     AppTabController.selectTab = _selectTab;
     _maybeAutoCheckUpdate();
     _loadIgnoredUsers();
@@ -49,6 +77,8 @@ class _MainShellState extends State<MainShell> {
     if (AppTabController.selectTab == _selectTab) {
       AppTabController.selectTab = null;
     }
+    WidgetsBinding.instance.removeObserver(this);
+    homeRouteObserver.unsubscribe(this);
     super.dispose();
   }
 
@@ -111,6 +141,7 @@ class _MainShellState extends State<MainShell> {
     setState(() {
       _panel = null;
       _index = i;
+      if (i == 0) _visit++;
     });
   }
 
@@ -168,7 +199,7 @@ class _MainShellState extends State<MainShell> {
                       child: IndexedStack(
                         index: _panel == null ? _index : 4,
                         children: [
-                          HomePage(hasRail: rail),
+                          HomePage(hasRail: rail, visit: _visit),
                           const TagsPage(),
                           const NotificationsPage(),
                           const ProfilePage(),

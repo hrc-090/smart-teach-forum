@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/models.dart';
 import '../../core/draft_store.dart';
 import '../../core/services/app_state.dart';
+import '../../core/services/daily_quote_service.dart';
 import '../../widgets/checkin_banner.dart';
 import '../../widgets/discussion_list.dart';
 import '../../widgets/draft_morph_fab.dart';
@@ -17,9 +18,10 @@ import '../search/search_page.dart';
 
 /// 首页：最新 / 最热 / 最近回复 讨论流。
 class HomePage extends StatefulWidget {
-  const HomePage({Key? key, this.hasRail = false}) : super(key: key);
+  const HomePage({Key? key, this.hasRail = false, this.visit = 0}) : super(key: key);
 
   final bool hasRail;
+  final int visit;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -28,6 +30,14 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  // 三个分类共享本次进入的请求，切换分类或重建列表时不重复请求。
+  Future<DailyQuote>? _quote;
+
+  @override
+  void didUpdateWidget(HomePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.visit != widget.visit) _quote = null;
+  }
 
   @override
   void initState() {
@@ -48,8 +58,9 @@ class _HomePageState extends State<HomePage>
     // 头部里的固定标题栏滚动量为 0，紧跟其后的 sliver 会被布局到 0 位置，
     // 横幅就压到标题栏上了（v1.8.1 的位置异常）。放进列表后它既能跟着内容
     // 上滑，也只会被标题栏盖住。
-    final banner =
-        settings.showCheckinBanner ? const CheckinBanner() : null;
+    final banner = settings.showCheckinBanner
+        ? CheckinBanner(quote: _quote ??= DailyQuoteService.fetch())
+        : null;
     final tabs = TabBar(
       controller: _tabController,
       tabs: const [

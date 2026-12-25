@@ -16,10 +16,7 @@ class DailyQuote {
   final String source;
 }
 
-/// 每日一言服务：接入「一言」API（https://hitokoto.cn），按日期缓存。
-///
-/// 当天第一次需要展示时请求一次，成功后写入本地缓存；后续直接读缓存。
-/// 请求失败时退回上一次缓存或内置句子，保证横幅始终有内容可显示。
+/// 每次进入首页请求一言，缓存只用于失败回退。
 class DailyQuoteService {
   static const String _api =
       'https://v1.hitokoto.cn/?encode=json&charset=utf-8';
@@ -30,45 +27,19 @@ class DailyQuoteService {
     DailyQuote(text: '星光不问赶路人，时光不负有心人。', source: '网络'),
   ];
 
-  static String _today() {
-    final now = DateTime.now();
-    final m = now.month.toString().padLeft(2, '0');
-    final d = now.day.toString().padLeft(2, '0');
-    return '${now.year}-$m-$d';
-  }
+  static int _example = 0;
 
-  static DailyQuote _fallback() {
-    final idx = DateTime.now().day % _fallbacks.length;
-    return _fallbacks[idx];
-  }
-
-  /// 取今日一言：优先当天缓存，其次请求接口，失败则用旧缓存/内置句子。
-  static Future<DailyQuote> getToday() async {
-    SharedPreferences? prefs;
-    try {
-      prefs = await SharedPreferences.getInstance();
-      final date = prefs.getString(AppConfig.kDailyQuoteDate);
-      final text = prefs.getString(AppConfig.kDailyQuoteText);
-      if (date == _today() && text != null && text.trim().isNotEmpty) {
-        return DailyQuote(
-          text: text,
-          source: prefs.getString(AppConfig.kDailyQuoteSource) ?? '',
-        );
-      }
-    } catch (e, s) {
-      AppLogger.instance.swallow('daily_quote', 'readCache', e, s);
-    }
-
-    // 测试数据模式不发起任何网络请求。
+  static Future<DailyQuote> fetch() async {
     if (ApiClient.instance.testDataMode) {
-      final q = _fallback();
-      await _save(prefs, q);
-      return q;
+      return _fallbacks[_example++ % _fallbacks.length];
     }
 
     try {
       final res = await http
-          .get(Uri.parse(_api), headers: {'Accept': 'application/json'})
+          .get(Uri.parse(_api), headers: {
+            'Accept': 'application/json',
+            'Cache-Control': 'no-cache',
+          })
           .timeout(const Duration(seconds: 8));
       if (res.statusCode == 200) {
         final body = jsonDecode(utf8.decode(res.bodyBytes));
@@ -81,7 +52,7 @@ class DailyQuoteService {
                 ? '$who《$from》'
                 : (from.isNotEmpty ? '《$from》' : '');
             final q = DailyQuote(text: text, source: source);
-            await _save(prefs, q);
+            await _save(q);
             return q;
           }
         }
@@ -92,7 +63,7 @@ class DailyQuoteService {
 
     // 接口失败：沿用缓存里的旧句子（若有），否则用内置句子。
     try {
-      prefs ??= await SharedPreferences.getInstance();
+      final prefs = await SharedPreferences.getInstance();
       final cached = prefs.getString(AppConfig.kDailyQuoteText);
       if (cached != null && cached.trim().isNotEmpty) {
         return DailyQuote(
@@ -103,16 +74,12 @@ class DailyQuoteService {
     } catch (_) {
       // 忽略。
     }
-    return _fallback();
+    return _fallbacks[DateTime.now().day % _fallbacks.length];
   }
 
-  static Future<void> _save(
-    SharedPreferences? prefs,
-    DailyQuote quote,
-  ) async {
+  static Future<void> _save(DailyQuote quote) async {
     try {
-      final p = prefs ?? await SharedPreferences.getInstance();
-      await p.setString(AppConfig.kDailyQuoteDate, _today());
+      final p = await SharedPreferences.getInstance();
       await p.setString(AppConfig.kDailyQuoteText, quote.text);
       await p.setString(AppConfig.kDailyQuoteSource, quote.source);
     } catch (e, s) {

@@ -21,7 +21,9 @@ import '../features/notifications/notifications_page.dart';
 /// 全部状态共用待签到大卡片，底部优先显示未读通知。
 /// - 右上角叉可当天关闭，次日自动恢复。
 class CheckinBanner extends StatefulWidget {
-  const CheckinBanner({Key? key}) : super(key: key);
+  const CheckinBanner({Key? key, this.quote}) : super(key: key);
+
+  final Future<DailyQuote>? quote;
 
   @override
   State<CheckinBanner> createState() => _CheckinBannerState();
@@ -45,10 +47,9 @@ class _CheckinBannerState extends State<CheckinBanner> {
   /// 当前未读通知数。
   int _unread = 0;
 
-  /// 每日一言（按天缓存）。
+  /// 新请求完成前保留上一句。
   DailyQuote? _quote;
-  String? _quoteDay;
-  bool _quoteLoading = false;
+
 
   /// 用户今天手动点了叉。
   bool _dismissed = false;
@@ -62,6 +63,7 @@ class _CheckinBannerState extends State<CheckinBanner> {
   void initState() {
     super.initState();
     _restoreDismissed();
+    _refreshQuote();
     BannerEvents.refresh.addListener(_onExternalRefresh);
     _load();
   }
@@ -107,29 +109,22 @@ class _CheckinBannerState extends State<CheckinBanner> {
     }
   }
 
-  Future<void> _ensureQuote() async {
-    final today = _today();
-    if (_quote != null && _quoteDay == today) return;
-    if (_quoteLoading) return;
-    _quoteLoading = true;
-    try {
-      final q = await DailyQuoteService.getToday();
-      if (mounted) {
-        setState(() {
-          _quote = q;
-          _quoteDay = today;
-        });
-      }
-    } finally {
-      _quoteLoading = false;
-    }
+  @override
+  void didUpdateWidget(CheckinBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.quote != oldWidget.quote) _refreshQuote();
+  }
+
+  Future<void> _refreshQuote() async {
+    final request = widget.quote;
+    final next = await (request ?? DailyQuoteService.fetch());
+    if (!mounted || request != widget.quote) return;
+    setState(() => _quote = next);
   }
 
   Future<void> _load() async {
     final token = ++_loadToken;
     final auth = context.read<AuthState>();
-    // 每日一言按日期缓存，提前取一次，游客态与签到后可直接显示。
-    unawaited(_ensureQuote());
 
     if (!auth.isLoggedIn) {
       if (!mounted || token != _loadToken) return;
@@ -182,8 +177,6 @@ class _CheckinBannerState extends State<CheckinBanner> {
         _user = updated;
         _checking = false;
       });
-      // 签完到若没有未读通知，横幅会切到每日一言，确保它已加载。
-      unawaited(_ensureQuote());
     } catch (e) {
       if (!mounted) return;
       setState(() => _checking = false);

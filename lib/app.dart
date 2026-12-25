@@ -19,6 +19,7 @@ class SmartTeachApp extends StatelessWidget {
     return DynamicColorBuilder(
       builder: (lightDynamic, darkDynamic) {
         return MaterialApp(
+          navigatorObservers: [homeRouteObserver],
           title: '智教联盟论坛',
           debugShowCheckedModeBanner: false,
           locale: const Locale('zh', 'CN'),
